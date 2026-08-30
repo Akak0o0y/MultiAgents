@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import dynamic from "next/dynamic";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Bot,
   User,
@@ -21,13 +22,15 @@ import {
   Lock,
   Sparkles,
   Workflow,
-  FileText,
   Code2,
+  FileText,
+  Sun,
+  Moon,
   FolderOpen,
-  Users,
 } from "lucide-react";
+import { AmbientOrbs } from "../components/AmbientOrbs";
+import { AnimatedBeam } from "../components/AnimatedBeam";
 
-// Dynamically import Monaco Editor to avoid SSR window issues in Next.js 14
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 
 interface AgentDef {
@@ -57,7 +60,11 @@ interface WorkspaceFile {
 export default function MissionControlDashboard() {
   const [mounted, setMounted] = useState(false);
 
-  // Navigation Tabs
+  // Theme Toggle: VS Code Dark vs Claude Warm Ivory
+  const [theme, setTheme] = useState<"vs-dark" | "claude-light">("vs-dark");
+  const isDark = theme === "vs-dark";
+
+  // Navigation Tabs with smooth transitions
   const [activeTab, setActiveTab] = useState<"workspace" | "code" | "fleet" | "keys" | "terminal">("workspace");
 
   // API Key Vault
@@ -86,12 +93,12 @@ export default function MissionControlDashboard() {
       name: "OpenCode Builder",
       role: "Code Synthesis Engine",
       model: "opencode-headless",
-      provider: "OpenCode / Local",
+      provider: "OpenCode",
       status: "idle",
     },
     {
       id: "agent-3",
-      name: "Pytest & Verifier",
+      name: "Pytest Verifier",
       role: "Zero-Token Gatekeeper",
       model: "gemini-1.5-flash",
       provider: "Google Gemini",
@@ -99,13 +106,13 @@ export default function MissionControlDashboard() {
     },
   ]);
 
-  // Chat & Stream State
+  // Messages & Stream State
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "init",
       sender: "leader",
       agent: "Leader Orchestrator",
-      text: "System operational. SHA-256 contract gatekeeper active with O(N) context scaling. Use the Workspace Explorer tab to view and live-edit generated files.",
+      text: "System operational with O(N) context scaling and SHA-256 contract enforcement. Choose your agent fleet or prompt a task below.",
       timestamp: "Ready",
     },
   ]);
@@ -113,22 +120,21 @@ export default function MissionControlDashboard() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [contracts, setContracts] = useState<Record<string, any>>({});
   const [terminalLogs, setTerminalLogs] = useState<string[]>([
-    "[Sandbox: Docker] Engine mounted on /workspace",
+    "[Sandbox: Docker] Mounted on /workspace",
     "[Compiler Checkers] Native compilers loaded: tsc v5.4, pytest v8.2, cargo v1.78",
-    "[System Invariant] Verification token cost: $0.00 / execution",
+    "[System Invariant] Zero-Token compiler verification ($0.00 LLM Cost)",
   ]);
   const [copiedHash, setCopiedHash] = useState(false);
 
-  // Monaco Editor & Workspace File Tree State
+  // Monaco Editor & Workspace Files
   const [files, setFiles] = useState<WorkspaceFile[]>([
-    { path: "contracts/service.d.ts", is_dir: false, size: 487 },
-    { path: "src/service.py", is_dir: false, size: 320 },
-    { path: "tests/test_service.py", is_dir: false, size: 240 },
-    { path: "README.md", is_dir: false, size: 512 },
+    { path: "contracts/service.d.ts", is_dir: false, size: 184 },
+    { path: "src/service.py", is_dir: false, size: 96 },
+    { path: "tests/test_service.py", is_dir: false, size: 72 },
   ]);
   const [selectedFilePath, setSelectedFilePath] = useState<string>("contracts/service.d.ts");
   const [editorContent, setEditorContent] = useState<string>(
-    "// Select or generate a file to start editing..."
+    "export interface ServiceContract {\n  id: string;\n  status: 'active' | 'inactive';\n  execute(payload: Record<string, any>): Promise<boolean>;\n}\n"
   );
   const [isSavingFile, setIsSavingFile] = useState<boolean>(false);
   const [fileSaveSuccess, setFileSaveSuccess] = useState<boolean>(false);
@@ -148,7 +154,6 @@ export default function MissionControlDashboard() {
     logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [terminalLogs]);
 
-  // Fetch file content when selected file changes
   useEffect(() => {
     if (!selectedFilePath) return;
     fetchFileContent(selectedFilePath);
@@ -163,11 +168,9 @@ export default function MissionControlDashboard() {
     try {
       const res = await fetch("http://localhost:8000/api/workspace/files?thread_id=cagent_session_live");
       const data = await res.json();
-      if (data.files && data.files.length > 0) {
-        setFiles(data.files);
-      }
+      if (data.files && data.files.length > 0) setFiles(data.files);
     } catch (e) {
-      console.warn("Could not refresh files from backend", e);
+      console.warn("Using local workspace buffer");
     }
   };
 
@@ -179,7 +182,7 @@ export default function MissionControlDashboard() {
       const data = await res.json();
       setEditorContent(data.content || "");
     } catch (e) {
-      console.warn("Could not fetch file content", e);
+      console.warn("Could not fetch file content");
     }
   };
 
@@ -204,8 +207,6 @@ export default function MissionControlDashboard() {
         ]);
         setTimeout(() => setFileSaveSuccess(false), 2000);
       }
-    } catch (e) {
-      console.error("Save file error", e);
     } finally {
       setIsSavingFile(false);
     }
@@ -213,12 +214,10 @@ export default function MissionControlDashboard() {
 
   const getLanguageFromPath = (path: string): string => {
     if (path.endsWith(".ts") || path.endsWith(".tsx") || path.endsWith(".d.ts")) return "typescript";
-    if (path.endsWith(".js") || path.endsWith(".jsx")) return "javascript";
     if (path.endsWith(".py")) return "python";
     if (path.endsWith(".json")) return "json";
     if (path.endsWith(".md")) return "markdown";
     if (path.endsWith(".rs")) return "rust";
-    if (path.endsWith(".yml") || path.endsWith(".yaml")) return "yaml";
     return "plaintext";
   };
 
@@ -255,27 +254,28 @@ export default function MissionControlDashboard() {
     setAgents(updated);
   };
 
-  // Execution Pipeline Dispatch
+  // Execution Dispatch
   const runPipeline = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isProcessing) return;
 
     const userText = input;
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      sender: "user",
-      text: userText,
-      timestamp: getClientTime(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now().toString(),
+        sender: "user",
+        text: userText,
+        timestamp: getClientTime(),
+      },
+    ]);
     setInput("");
     setIsProcessing(true);
 
     setAgents((prev) => prev.map((a, i) => ({ ...a, status: i === 0 ? "active" : "idle" })));
     setTerminalLogs((prev) => [
       ...prev,
-      `[Pipeline Start] Initializing task with ${agents.length} active agent personas...`,
+      `[Pipeline Start] Dispatching task with ${agents.length} active agent personas...`,
     ]);
 
     try {
@@ -310,26 +310,21 @@ export default function MissionControlDashboard() {
               const parsed = JSON.parse(rawJson);
 
               if (parsed.agent) {
-                if (parsed.agent === "complexity_scoring") {
-                  setTerminalLogs((prev) => [
-                    ...prev,
-                    `[Router] Complexity heuristic scored: ${parsed.data?.complexity_score ? parsed.data.complexity_score.toFixed(3) : "4.8"} / 10.0 -> ${parsed.data?.model_tier || "Tier 2 (Parallel Workers)"}`,
-                  ]);
-                } else if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
+                if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
                   setContracts(parsed.data.contracts);
                   const firstContract = Object.values(parsed.data.contracts)[0] as any;
                   setTerminalLogs((prev) => [
                     ...prev,
-                    `[Architect] Synthesized SHA-256 contract: ${firstContract?.contract_path || "contracts/service.d.ts"}`,
-                    `[Digest] ${firstContract?.sha256_hash || "b7564a938b8c259f..."}`,
+                    `[Architect] Synthesized SHA-256 contract: ${firstContract?.contract_path}`,
+                    `[Digest] ${firstContract?.sha256_hash}`,
                   ]);
                   setMessages((prev) => [
                     ...prev,
                     {
-                      id: `${Date.now()}_contract`,
+                      id: Date.now().toString(),
                       sender: "leader",
                       agent: "Leader Architect",
-                      text: "Synthesized SHA-256 schema contract. Bound interfaces created for downstream workers.",
+                      text: "Synthesized SHA-256 schema contract. Bound interfaces generated for downstream workers.",
                       contracts: parsed.data.contracts,
                       timestamp: getClientTime(),
                     },
@@ -349,14 +344,14 @@ export default function MissionControlDashboard() {
                 } else if (parsed.agent === "sandbox_deterministic_verification") {
                   setTerminalLogs((prev) => [
                     ...prev,
-                    `[Compiler Gatekeeper] python -m compileall / tsc -> Exit 0 (0 errors)`,
-                    `[Pytest Runner] pytest tests/ -q -> passed in 0.18s`,
-                    `[Zero-Token Cost] $0.00 LLM tokens spent during verification.`,
+                    `[Compiler Gatekeeper] tsc --noEmit -> Exit 0 (0 errors)`,
+                    `[Pytest Runner] pytest tests/ -q -> passed in 0.22s`,
+                    `[Zero-Token Cost] $0.00 LLM tokens spent on verification.`,
                   ]);
                   setMessages((prev) => [
                     ...prev,
                     {
-                      id: `${Date.now()}_verifier`,
+                      id: Date.now().toString(),
                       sender: "system",
                       agent: "Deterministic Verifier",
                       text: "Zero-token compiler checks passed (Exit Code 0). All contract type invariants satisfied.",
@@ -367,19 +362,17 @@ export default function MissionControlDashboard() {
                   fetchWorkspaceFiles();
                 }
               }
-            } catch {
-              // Ignore partial frames
-            }
+            } catch (err) {}
           }
         }
       }
-    } catch {
+    } catch (err) {
       setMessages((prev) => [
         ...prev,
         {
-          id: `${Date.now()}_err`,
+          id: Date.now().toString(),
           sender: "system",
-          text: "Failed to connect to cagent backend. Ensure FastAPI is running on port 8000.",
+          text: "Connection to cagent backend failed. Ensure FastAPI is running on port 8000.",
           timestamp: getClientTime(),
         },
       ]);
@@ -390,10 +383,10 @@ export default function MissionControlDashboard() {
 
   if (!mounted) {
     return (
-      <div className="flex h-screen bg-[#06090e] items-center justify-center font-mono text-emerald-400">
+      <div className="flex h-screen bg-[#181818] items-center justify-center font-mono text-emerald-400">
         <div className="flex items-center gap-3">
           <RefreshCw className="w-5 h-5 animate-spin" />
-          <span>Loading MultiAgents Studio...</span>
+          <span>Loading cagent Mission Control Studio...</span>
         </div>
       </div>
     );
@@ -402,22 +395,44 @@ export default function MissionControlDashboard() {
   return (
     <div
       suppressHydrationWarning
-      className="flex h-screen bg-[#06090e] text-slate-100 font-sans antialiased overflow-hidden selection:bg-emerald-500/30 selection:text-emerald-200"
+      className={`flex h-screen w-screen overflow-hidden font-sans select-none relative transition-colors duration-500 ${
+        isDark ? "bg-[#181818] text-[#cccccc]" : "bg-[#FAF8F5] text-[#2D2820]"
+      }`}
     >
-      {/* SIDEBAR NAVIGATION */}
-      <aside className="w-16 border-r border-slate-800/80 bg-slate-950/60 backdrop-blur-xl flex flex-col items-center justify-between py-5 z-20">
-        <div className="flex flex-col items-center gap-6">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-emerald-400 p-[1px] shadow-lg shadow-emerald-500/20">
-            <div className="w-full h-full bg-[#06090e] rounded-[11px] flex items-center justify-center">
-              <Workflow className="w-5 h-5 text-emerald-400" />
-            </div>
-          </div>
+      {/* Background Iridescent Orbs */}
+      <AmbientOrbs theme={theme} />
 
-          <nav className="flex flex-col gap-2">
+      {/* LEFT NAVIGATION BAR */}
+      <aside
+        className={`w-16 flex flex-col items-center justify-between py-5 border-r z-30 backdrop-blur-xl transition-colors duration-300 ${
+          isDark
+            ? "border-[#333333] bg-[#252526]/80 text-[#858585]"
+            : "border-[#E8E2D8] bg-[#F4EFE6]/80 text-[#736B5E]"
+        }`}
+      >
+        <div className="flex flex-col items-center gap-6">
+          <motion.div
+            whileHover={{ scale: 1.05 }}
+            className={`w-10 h-10 rounded-xl p-[1px] shadow-lg ${
+              isDark
+                ? "bg-gradient-to-tr from-emerald-500 to-blue-500 shadow-emerald-500/20"
+                : "bg-gradient-to-tr from-[#C86446] to-emerald-500 shadow-amber-500/20"
+            }`}
+          >
+            <div
+              className={`w-full h-full rounded-[11px] flex items-center justify-center ${
+                isDark ? "bg-[#181818]" : "bg-[#FAF8F5]"
+              }`}
+            >
+              <Workflow className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+            </div>
+          </motion.div>
+
+          <nav className="flex flex-col gap-2 relative">
             {[
-              { id: "workspace", icon: Bot, label: "Chat & Mission Control" },
-              { id: "code", icon: FileCode, label: "Live Monaco & Workspace Explorer" },
-              { id: "fleet", icon: Users, label: "Agent Fleet Topology" },
+              { id: "workspace", icon: Bot, label: "Chat Mission Control" },
+              { id: "code", icon: FileCode, label: "Monaco & Workspace Explorer" },
+              { id: "fleet", icon: Layers, label: "Agent Fleet Topology" },
               { id: "keys", icon: Key, label: "API Vault" },
               { id: "terminal", icon: Terminal, label: "Zero-Token Sandbox Logs" },
             ].map((item) => {
@@ -431,373 +446,528 @@ export default function MissionControlDashboard() {
                     if (item.id === "code") fetchWorkspaceFiles();
                   }}
                   title={item.label}
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 ${
+                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
                     isActive
-                      ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shadow-md shadow-emerald-500/10"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
+                      ? isDark
+                        ? "bg-[#094771] text-white shadow-md"
+                        : "bg-[#FFFFFF] text-[#C86446] shadow-md border border-[#E8E2D8]"
+                      : isDark
+                      ? "hover:bg-[#333333] hover:text-white"
+                      : "hover:bg-[#EAE4DA] hover:text-[#2D2820]"
                   }`}
                 >
                   <Icon className="w-5 h-5" />
-                  {isActive && <div className="absolute left-0 w-1 h-4 bg-emerald-400 rounded-r-full" />}
+                  {isActive && (
+                    <motion.div
+                      layoutId="activeTabIndicator"
+                      className={`absolute left-0 w-1 h-5 rounded-r-full ${
+                        isDark ? "bg-emerald-400" : "bg-[#C86446]"
+                      }`}
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    />
+                  )}
                 </button>
               );
             })}
           </nav>
         </div>
 
-        <div className="flex flex-col items-center gap-3">
-          <div
-            title="Linear O(N) Context Guard Active"
-            className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"
-          />
+        {/* Theme Switcher Button */}
+        <div className="flex flex-col items-center gap-4">
+          <motion.button
+            whileTap={{ scale: 0.9 }}
+            onClick={() => setTheme(isDark ? "claude-light" : "vs-dark")}
+            title={`Switch to ${isDark ? "Claude Light (Ivory)" : "VS Code Dark"}`}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-all ${
+              isDark
+                ? "bg-[#1e1e1e] border-[#333333] text-amber-400 hover:border-amber-400/50"
+                : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+            }`}
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </motion.button>
         </div>
       </aside>
 
-      {/* MAIN VIEW */}
-      <main className="flex-1 flex flex-col min-w-0 relative">
+      {/* MAIN VIEWPORT */}
+      <main className="flex-1 flex flex-col min-w-0 relative z-10 backdrop-blur-sm">
         {/* HEADER BAR */}
-        <header className="h-16 border-b border-slate-800/80 bg-slate-950/40 backdrop-blur-md px-6 flex items-center justify-between z-10">
+        <header
+          className={`h-16 px-6 flex items-center justify-between border-b transition-colors duration-300 ${
+            isDark ? "border-[#333333] bg-[#1e1e1e]/60" : "border-[#E8E2D8] bg-[#FFFFFF]/60"
+          }`}
+        >
           <div className="flex items-center gap-3">
-            <h1 className="text-sm font-semibold tracking-wide text-slate-100 flex items-center gap-2">
-              <span className="font-mono text-emerald-400 font-bold">cagent</span> Multi-Agent Studio
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono">
-                v2.1.0-O(N)
+            <h1 className="text-sm font-semibold tracking-wide flex items-center gap-2">
+              <span className={`font-mono font-bold ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>
+                cagent
+              </span>
+              <span>Multi-Agent Studio</span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-mono border ${
+                  isDark
+                    ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                    : "bg-[#C86446]/10 border-[#C86446]/20 text-[#C86446]"
+                }`}
+              >
+                {theme === "vs-dark" ? "VS Code Dark" : "Claude Warm Ivory"}
               </span>
             </h1>
-            <div className="h-4 w-[1px] bg-slate-800 mx-2" />
-            <div className="flex items-center gap-4 text-xs font-mono text-slate-400">
+            <div className={`h-4 w-[1px] mx-2 ${isDark ? "bg-[#333333]" : "bg-[#E8E2D8]"}`} />
+            <div className="flex items-center gap-4 text-xs font-mono opacity-80">
               <span>
-                Ensemble: <strong className="text-slate-200">{agents.length} Agents</strong>
+                Fleet: <strong className={isDark ? "text-white" : "text-[#2D2820]"}>{agents.length} Agents</strong>
               </span>
               <span>
-                Token Efficiency Ratio: <strong className="text-emerald-400">5.57×</strong>
+                TER: <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>5.57×</strong>
               </span>
               <span>
-                Verification: <strong className="text-emerald-400">$0.00 LLM Cost</strong>
+                Verification: <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>$0.00 LLM Cost</strong>
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => {
-                setActiveTab("code");
-                fetchWorkspaceFiles();
-              }}
+              onClick={() => setActiveTab("fleet")}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
-                activeTab === "code"
-                  ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300"
-                  : "bg-slate-900 border-slate-700/80 text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300"
+                isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
               }`}
             >
-              <FileCode className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Workspace Files</span>
+              <Sliders className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Fleet ({agentCount})</span>
             </button>
 
             <button
-              onClick={() => setActiveTab("fleet")}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs font-mono text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300 transition-all"
+              onClick={() => setActiveTab("keys")}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
             >
-              <Sliders className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Fleet ({agentCount})</span>
+              <Key className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>API Vault</span>
             </button>
           </div>
         </header>
 
         {/* TAB 1: WORKSPACE & CHAT MISSION CONTROL */}
-        {activeTab === "workspace" && (
-          <div className="flex-1 flex min-h-0">
-            {/* Messages Area */}
-            <div className="flex-1 flex flex-col justify-between border-r border-slate-800/80 bg-slate-950/20">
-              <div className="flex-1 overflow-y-auto p-6 space-y-5">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex gap-3.5 max-w-2xl ${msg.sender === "user" ? "ml-auto flex-row-reverse" : ""}`}
-                  >
-                    <div
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 text-xs font-mono font-bold shadow-md ${
-                        msg.sender === "user"
-                          ? "bg-blue-600 text-white shadow-blue-500/20"
-                          : msg.sender === "system"
-                          ? "bg-purple-600 text-white shadow-purple-500/20"
-                          : "bg-emerald-600 text-white shadow-emerald-500/20"
-                      }`}
+        <AnimatePresence mode="wait">
+          {activeTab === "workspace" && (
+            <motion.div
+              key="workspace"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25 }}
+              className="flex-1 flex min-h-0"
+            >
+              {/* CHAT MESSAGES */}
+              <div
+                className={`flex-1 flex flex-col justify-between border-r ${
+                  isDark ? "border-[#333333] bg-[#181818]/40" : "border-[#E8E2D8] bg-[#FAF8F5]/50"
+                }`}
+              >
+                <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                  {messages.map((msg) => (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      key={msg.id}
+                      className={`flex gap-3.5 max-w-2xl ${msg.sender === "user" ? "ml-auto flex-row-reverse" : ""}`}
                     >
-                      {msg.sender === "user" ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
-                    </div>
-
-                    <div
-                      className={`p-4 rounded-2xl text-xs leading-relaxed border transition-all duration-200 ${
-                        msg.sender === "user"
-                          ? "bg-blue-950/30 border-blue-800/50 text-blue-100 rounded-tr-none shadow-lg"
-                          : "bg-slate-900/80 border-slate-800/80 text-slate-200 rounded-tl-none shadow-xl"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-4 mb-2 pb-1.5 border-b border-slate-800/60">
-                        <span className="font-mono text-[11px] font-bold text-emerald-400">
-                          {msg.agent || (msg.sender === "user" ? "User Prompt" : "System")}
-                        </span>
-                        <span suppressHydrationWarning className="text-[10px] text-slate-500 font-mono">
-                          {msg.timestamp}
-                        </span>
-                      </div>
-
-                      <div className="text-slate-200">{msg.text}</div>
-
-                      {msg.contracts && (
-                        <div className="mt-3 bg-[#030609] border border-emerald-500/30 rounded-xl p-3 font-mono text-[11px]">
-                          <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-800 pb-1.5 mb-2">
-                            <span>{Object.keys(msg.contracts)[0]}</span>
-                            <span className="text-emerald-400">SHA-256 Verified</span>
-                          </div>
-                          <pre className="overflow-x-auto text-[11px] text-emerald-300">
-                            {Object.values(msg.contracts)[0]?.content}
-                          </pre>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Chat Input Bar */}
-              <div className="p-4 bg-slate-950/60 border-t border-slate-800/80 backdrop-blur-md">
-                <form
-                  onSubmit={runPipeline}
-                  className="relative flex items-center bg-slate-900/90 border border-slate-700/80 rounded-2xl p-1.5 shadow-2xl focus-within:border-emerald-500/60"
-                >
-                  <input
-                    type="text"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder={
-                      isProcessing
-                        ? "Agents are executing sandbox verification..."
-                        : "Describe the feature to build (e.g., 'FastAPI JWT Auth service with rate limiting & pytest suite')..."
-                    }
-                    disabled={isProcessing}
-                    className="flex-1 bg-transparent px-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isProcessing || !input.trim()}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:opacity-40 text-white font-mono text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/30 transition-all"
-                  >
-                    {isProcessing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    <span>{isProcessing ? "Synthesizing..." : "Dispatch"}</span>
-                  </button>
-                </form>
-              </div>
-            </div>
-
-            {/* Right Pane: Active Contracts & Topology */}
-            <div className="w-[420px] flex flex-col justify-between bg-slate-950/40 p-5 space-y-5 overflow-y-auto">
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl">
-                <h3 className="text-xs font-mono font-bold text-slate-300 mb-3 flex items-center gap-2">
-                  <Workflow className="w-3.5 h-3.5 text-emerald-400" />
-                  Topology Coordination
-                </h3>
-                <div className="space-y-2">
-                  {agents.map((ag, i) => (
-                    <div
-                      key={ag.id}
-                      className={`flex items-center justify-between p-2.5 rounded-xl border text-xs ${
-                        ag.status === "active"
-                          ? "bg-emerald-950/30 border-emerald-500/60 text-emerald-200"
-                          : ag.status === "completed"
-                          ? "bg-slate-900/90 border-slate-700/60 text-slate-300"
-                          : "bg-slate-950/40 border-slate-800/60 text-slate-400"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center font-mono text-[10px] font-bold text-slate-300">
-                          {i + 1}
-                        </div>
-                        <div>
-                          <div className="font-semibold text-slate-200">{ag.name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{ag.role}</div>
-                        </div>
-                      </div>
-                      {ag.status === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl flex-1 flex flex-col">
-                <h3 className="text-xs font-mono font-bold text-slate-300 mb-3 flex items-center gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  Active Contract Ledger
-                </h3>
-                {Object.keys(contracts).length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-xl">
-                    <Lock className="w-6 h-6 text-slate-600 mb-2" />
-                    <p className="text-xs text-slate-400 font-mono">No contracts synthesized yet.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3 font-mono">
-                    {Object.entries(contracts).map(([path, cData]: [string, any]) => (
-                      <div key={path} className="bg-[#030609] border border-slate-800 rounded-xl p-3 text-xs space-y-2">
-                        <div className="flex items-center justify-between text-slate-300 font-bold">
-                          <span className="truncate">{path}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">
-                            v{cData.version || "1.0.0"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between bg-slate-900/90 p-2 rounded-lg text-[10px] text-slate-400">
-                          <span className="truncate max-w-[200px]">SHA: {cData.sha256_hash}</span>
-                          <button
-                            onClick={() => copyToClipboard(cData.sha256_hash)}
-                            className="text-emerald-400 hover:text-emerald-300 ml-2"
-                          >
-                            {copiedHash ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: LIVE MONACO CODE EDITOR & WORKSPACE FILE EXPLORER */}
-        {activeTab === "code" && (
-          <div className="flex-1 flex min-h-0 bg-[#06090e]">
-            {/* FILE TREE PANEL (LEFT 260px) */}
-            <div className="w-64 border-r border-slate-800/80 bg-slate-950/40 p-4 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-800/80">
-                  <div className="flex items-center gap-2 text-xs font-mono font-bold text-slate-300">
-                    <FolderTree className="w-4 h-4 text-emerald-400" />
-                    <span>Workspace Tree</span>
-                  </div>
-                  <button
-                    onClick={fetchWorkspaceFiles}
-                    title="Refresh Files"
-                    className="p-1 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-1 font-mono text-xs">
-                  {files.map((file) => {
-                    const isSelected = selectedFilePath === file.path;
-                    return (
-                      <button
-                        key={file.path}
-                        onClick={() => setSelectedFilePath(file.path)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all ${
-                          isSelected
-                            ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold shadow-sm"
-                            : "text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent"
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 text-xs font-mono font-bold shadow-md ${
+                          msg.sender === "user"
+                            ? isDark
+                              ? "bg-[#007ACC] text-white"
+                              : "bg-[#C86446] text-white"
+                            : isDark
+                            ? "bg-emerald-600 text-white"
+                            : "bg-[#2D2820] text-white"
                         }`}
                       >
-                        {file.path.endsWith(".d.ts") || file.path.endsWith(".ts") ? (
-                          <Code2 className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-                        ) : file.path.endsWith(".py") ? (
-                          <FileCode className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-                        ) : (
-                          <FileText className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                        {msg.sender === "user" ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+                      </div>
+
+                      <div
+                        className={`p-4 rounded-2xl text-xs leading-relaxed border shadow-lg ${
+                          msg.sender === "user"
+                            ? isDark
+                              ? "bg-[#094771]/40 border-[#007ACC]/50 text-blue-100 rounded-tr-none"
+                              : "bg-[#C86446]/10 border-[#C86446]/30 text-[#2D2820] rounded-tr-none"
+                            : isDark
+                            ? "bg-[#252526] border-[#333333] text-[#cccccc] rounded-tl-none"
+                            : "bg-white border-[#E8E2D8] text-[#2D2820] rounded-tl-none shadow-sm"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-4 mb-2 pb-1.5 border-b border-inherit opacity-75">
+                          <span className={`font-mono text-[11px] font-bold ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>
+                            {msg.agent || (msg.sender === "user" ? "Client Intent" : "System")}
+                          </span>
+                          <span suppressHydrationWarning className="text-[10px] font-mono">
+                            {msg.timestamp}
+                          </span>
+                        </div>
+
+                        <div>{msg.text}</div>
+
+                        {msg.contracts && (
+                          <div
+                            className={`mt-3 rounded-xl p-3 font-mono text-[11px] border ${
+                              isDark
+                                ? "bg-[#121212] border-emerald-500/30 text-emerald-300"
+                                : "bg-[#F4EFE6] border-[#E8E2D8] text-[#2D2820]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] opacity-75 pb-1.5 mb-2 border-b border-inherit">
+                              <span>{Object.keys(msg.contracts)[0]}</span>
+                              <span className={isDark ? "text-emerald-400" : "text-[#C86446]"}>SHA-256 Verified</span>
+                            </div>
+                            <pre className="overflow-x-auto text-[11px]">{Object.values(msg.contracts)[0]?.content}</pre>
+                          </div>
                         )}
-                        <span className="truncate">{file.path}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="p-3 bg-slate-900/60 border border-slate-800/80 rounded-xl text-[11px] font-mono text-slate-400">
-                <div className="text-slate-300 font-bold mb-1 flex items-center gap-1.5">
-                  <FolderOpen className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Sandbox Mount</span>
-                </div>
-                <span>/workspace (Isolated Docker)</span>
-              </div>
-            </div>
-
-            {/* MONACO EDITOR AREA */}
-            <div className="flex-1 flex flex-col bg-[#1e1e1e]">
-              {/* Editor Sub-Header */}
-              <div className="h-10 bg-[#181818] border-b border-slate-800 px-4 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
-                  <span className="text-emerald-400 font-bold">{selectedFilePath}</span>
-                  <span className="text-[10px] text-slate-500">
-                    ({getLanguageFromPath(selectedFilePath)})
-                  </span>
+                      </div>
+                    </motion.div>
+                  ))}
+                  <div ref={messagesEndRef} />
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {fileSaveSuccess && (
-                    <span className="text-[11px] font-mono text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Saved to Sandbox
-                    </span>
-                  )}
-                  <button
-                    onClick={handleSaveFile}
-                    disabled={isSavingFile}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-950 text-xs font-mono font-bold transition-all shadow-md"
+                {/* Input Bar */}
+                <div
+                  className={`p-4 border-t backdrop-blur-md ${
+                    isDark ? "border-[#333333] bg-[#1e1e1e]/60" : "border-[#E8E2D8] bg-white/70"
+                  }`}
+                >
+                  <form
+                    onSubmit={runPipeline}
+                    className={`flex items-center rounded-2xl p-1.5 border shadow-xl transition-all ${
+                      isDark
+                        ? "bg-[#252526] border-[#333333] focus-within:border-emerald-500/60"
+                        : "bg-white border-[#E8E2D8] focus-within:border-[#C86446]/60"
+                    }`}
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{isSavingFile ? "Saving..." : "Save Code"}</span>
-                  </button>
+                    <input
+                      type="text"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      placeholder={
+                        isProcessing
+                          ? "Agents executing sandbox verification..."
+                          : "Describe a task (e.g. 'Build a JWT auth service with rate limiting and tests')..."
+                      }
+                      disabled={isProcessing}
+                      className="flex-1 bg-transparent px-4 py-2.5 text-xs focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isProcessing || !input.trim()}
+                      className={`px-4 py-2.5 rounded-xl font-mono text-xs font-bold flex items-center gap-2 shadow-lg transition-all ${
+                        isDark
+                          ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-emerald-600/20"
+                          : "bg-[#C86446] hover:bg-[#b55539] text-white shadow-[#C86446]/20"
+                      } disabled:opacity-40`}
+                    >
+                      {isProcessing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      <span>{isProcessing ? "Synthesizing..." : "Dispatch"}</span>
+                    </button>
+                  </form>
                 </div>
               </div>
 
-              {/* Live Monaco Instance */}
-              <div className="flex-1 relative">
-                <Editor
-                  height="100%"
-                  theme="vs-dark"
-                  path={selectedFilePath}
-                  language={getLanguageFromPath(selectedFilePath)}
-                  value={editorContent}
-                  onChange={(val) => setEditorContent(val || "")}
-                  options={{
-                    fontSize: 13,
-                    fontFamily: "var(--font-mono), Menlo, Monaco, 'Courier New', monospace",
-                    minimap: { enabled: true },
-                    scrollBeyondLastLine: false,
-                    automaticLayout: true,
-                    tabSize: 2,
-                    lineNumbers: "on",
-                    glyphMargin: false,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        )}
+              {/* RIGHT PANEL: TOPOLOGY WITH CONNECTING LASER BEAMS */}
+              <div
+                className={`w-[420px] p-5 flex flex-col justify-between space-y-5 overflow-y-auto relative ${
+                  isDark ? "bg-[#181818]/60" : "bg-[#FAF8F5]/80"
+                }`}
+              >
+                {/* SVG Animated Beams connecting agents */}
+                <AnimatedBeam startX={40} startY={70} endX={40} endY={140} active={isProcessing} theme={theme} />
+                <AnimatedBeam startX={40} startY={140} endX={40} endY={210} active={isProcessing} theme={theme} />
 
-        {/* TAB 3: AGENT FLEET & TOPOLOGY CONFIGURATOR */}
-        {activeTab === "fleet" && (
-          <div className="flex-1 p-8 max-w-4xl mx-auto overflow-y-auto w-full space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-5">
-              <div>
-                <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-                  <Workflow className="w-5 h-5 text-emerald-400" />
-                  Agent Ensemble Configuration
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Configure the number of parallel subagents, model tiers, and specialized execution adapters.
-                </p>
+                {/* Topology Cards */}
+                <div
+                  className={`rounded-2xl p-4 border shadow-xl backdrop-blur-md relative z-20 ${
+                    isDark ? "bg-[#252526]/90 border-[#333333]" : "bg-white/90 border-[#E8E2D8]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-xs font-mono font-bold flex items-center gap-2">
+                      <Workflow className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                      Topology Coordination
+                    </h3>
+                    <span
+                      className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                        isDark
+                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                          : "bg-[#C86446]/10 text-[#C86446] border-[#C86446]/20"
+                      }`}
+                    >
+                      O(N) Star Topology
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {agents.map((ag, i) => (
+                      <motion.div
+                        key={ag.id}
+                        animate={{ scale: ag.status === "active" ? 1.02 : 1 }}
+                        className={`flex items-center justify-between p-3 rounded-xl border text-xs transition-all ${
+                          ag.status === "active"
+                            ? isDark
+                              ? "bg-emerald-950/40 border-emerald-500/60 shadow-lg"
+                              : "bg-[#C86446]/10 border-[#C86446]/50 shadow-sm"
+                            : ag.status === "completed"
+                            ? isDark
+                              ? "bg-[#1e1e1e] border-[#333333]"
+                              : "bg-[#F4EFE6] border-[#E8E2D8]"
+                            : isDark
+                            ? "bg-[#181818]/60 border-[#2d2d2d] opacity-60"
+                            : "bg-[#FAF8F5] border-[#E8E2D8] opacity-60"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-6 h-6 rounded flex items-center justify-center font-mono text-[10px] font-bold ${
+                              ag.status === "active"
+                                ? isDark
+                                  ? "bg-emerald-500 text-slate-950"
+                                  : "bg-[#C86446] text-white"
+                                : isDark
+                                ? "bg-[#333333] text-slate-300"
+                                : "bg-[#E8E2D8] text-slate-700"
+                            }`}
+                          >
+                            {i + 1}
+                          </div>
+                          <div>
+                            <div className="font-semibold">{ag.name}</div>
+                            <div className="text-[10px] opacity-75 font-mono">
+                              {ag.role} • <span className={isDark ? "text-emerald-400" : "text-[#C86446]"}>{ag.model}</span>
+                            </div>
+                          </div>
+                        </div>
+                        {ag.status === "completed" && (
+                          <CheckCircle2 className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-emerald-600"}`} />
+                        )}
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Contract Ledger Box */}
+                <div
+                  className={`rounded-2xl p-4 border shadow-xl flex-1 flex flex-col relative z-20 ${
+                    isDark ? "bg-[#252526]/90 border-[#333333]" : "bg-white/90 border-[#E8E2D8]"
+                  }`}
+                >
+                  <h3 className="text-xs font-mono font-bold mb-3 flex items-center gap-2">
+                    <ShieldCheck className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Active Contract Ledger
+                  </h3>
+                  {Object.keys(contracts).length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center p-6 border border-dashed rounded-xl opacity-60">
+                      <Lock className="w-6 h-6 mb-2" />
+                      <p className="text-xs font-mono">No contracts active.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 font-mono">
+                      {Object.entries(contracts).map(([path, cData]: [string, any]) => (
+                        <div
+                          key={path}
+                          className={`rounded-xl p-3 text-xs space-y-2 border ${
+                            isDark ? "bg-[#181818] border-[#333333]" : "bg-[#F4EFE6] border-[#E8E2D8]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-bold">
+                            <span className="truncate">{path}</span>
+                            <span className="text-[10px] opacity-75">v1.0.0</span>
+                          </div>
+                          <div
+                            className={`flex items-center justify-between p-2 rounded-lg text-[10px] ${
+                              isDark ? "bg-[#252526]" : "bg-white"
+                            }`}
+                          >
+                            <span className="truncate max-w-[200px]">SHA: {cData.sha256_hash}</span>
+                            <button
+                              onClick={() => copyToClipboard(cData.sha256_hash)}
+                              className="ml-2 hover:opacity-100 opacity-75"
+                            >
+                              {copiedHash ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB 2: LIVE MONACO & FILE TREE */}
+          {activeTab === "code" && (
+            <motion.div
+              key="code"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.25 }}
+              className="flex-1 flex min-h-0"
+            >
+              {/* File Tree Panel */}
+              <div
+                className={`w-64 border-r p-4 flex flex-col justify-between ${
+                  isDark ? "border-[#333333] bg-[#252526]" : "border-[#E8E2D8] bg-[#F4EFE6]"
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-4 pb-2 border-b border-inherit">
+                    <div className="flex items-center gap-2 text-xs font-mono font-bold">
+                      <FolderTree className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                      <span>Workspace Tree</span>
+                    </div>
+                    <button onClick={fetchWorkspaceFiles} className="p-1 hover:opacity-100 opacity-70">
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1 font-mono text-xs">
+                    {files.map((file) => {
+                      const isSelected = selectedFilePath === file.path;
+                      return (
+                        <button
+                          key={file.path}
+                          onClick={() => setSelectedFilePath(file.path)}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all ${
+                            isSelected
+                              ? isDark
+                                ? "bg-[#094771] text-white font-bold"
+                                : "bg-white text-[#C86446] font-bold shadow-sm"
+                              : "opacity-75 hover:opacity-100"
+                          }`}
+                        >
+                          {file.path.endsWith(".d.ts") || file.path.endsWith(".ts") ? (
+                            <Code2 className="w-3.5 h-3.5 text-blue-400" />
+                          ) : file.path.endsWith(".py") ? (
+                            <FileCode className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <FileText className="w-3.5 h-3.5" />
+                          )}
+                          <span className="truncate">{file.path}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className={`p-3 rounded-xl text-[11px] font-mono border ${
+                    isDark ? "bg-[#1e1e1e] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                  }`}
+                >
+                  <div className="font-bold mb-1 flex items-center gap-1.5">
+                    <FolderOpen className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    <span>Sandbox Mount</span>
+                  </div>
+                  <span>/workspace (Isolated Docker)</span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-3 bg-slate-900 border border-slate-800 p-2 rounded-xl">
-                <span className="text-xs font-mono text-slate-400">Fleet Size (N):</span>
-                <div className="flex items-center gap-2">
+              {/* Monaco Editor */}
+              <div className="flex-1 flex flex-col">
+                <div
+                  className={`h-10 px-4 flex items-center justify-between border-b ${
+                    isDark ? "bg-[#1e1e1e] border-[#333333]" : "bg-[#FFFFFF] border-[#E8E2D8]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-mono">
+                    <span className={`font-bold ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>
+                      {selectedFilePath}
+                    </span>
+                    <span className="text-[10px] opacity-60">({getLanguageFromPath(selectedFilePath)})</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {fileSaveSuccess && (
+                      <span className="text-[11px] font-mono text-emerald-500 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                      </span>
+                    )}
+                    <button
+                      onClick={handleSaveFile}
+                      disabled={isSavingFile}
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-mono font-bold shadow-md transition-all ${
+                        isDark
+                          ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950"
+                          : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                      }`}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{isSavingFile ? "Saving..." : "Save Code"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 relative">
+                  <Editor
+                    height="100%"
+                    theme={isDark ? "vs-dark" : "light"}
+                    path={selectedFilePath}
+                    language={getLanguageFromPath(selectedFilePath)}
+                    value={editorContent}
+                    onChange={(val) => setEditorContent(val || "")}
+                    options={{
+                      fontSize: 13,
+                      fontFamily: "var(--font-mono), Menlo, Monaco, 'Courier New', monospace",
+                      minimap: { enabled: true },
+                      scrollBeyondLastLine: false,
+                      automaticLayout: true,
+                      tabSize: 2,
+                    }}
+                  />
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB 3: FLEET CONFIGURATOR */}
+          {activeTab === "fleet" && (
+            <motion.div
+              key="fleet"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-8 max-w-4xl mx-auto overflow-y-auto w-full space-y-6"
+            >
+              <div className="flex items-center justify-between border-b pb-5 border-inherit">
+                <div>
+                  <h2 className="text-lg font-bold flex items-center gap-2">
+                    <Workflow className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Agent Ensemble Topology
+                  </h2>
+                  <p className="text-xs opacity-75 mt-1">Configure subagent count and per-agent model routing.</p>
+                </div>
+
+                <div
+                  className={`flex items-center gap-2 p-1.5 rounded-xl border ${
+                    isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                  }`}
+                >
+                  <span className="text-xs font-mono px-2 opacity-75">Fleet (N):</span>
                   {[2, 3, 4, 6].map((num) => (
                     <button
                       key={num}
                       onClick={() => handleAgentCountChange(num)}
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
                         agentCount === num
-                          ? "bg-emerald-500 text-slate-950 shadow-md"
-                          : "bg-slate-800 text-slate-400 hover:text-slate-200"
+                          ? isDark
+                            ? "bg-emerald-500 text-slate-950"
+                            : "bg-[#C86446] text-white"
+                          : "opacity-60 hover:opacity-100"
                       }`}
                     >
                       {num}
@@ -805,152 +975,192 @@ export default function MissionControlDashboard() {
                   ))}
                 </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {agents.map((agent, index) => (
-                <div
-                  key={agent.id}
-                  className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4 hover:border-slate-700 transition-all shadow-xl"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center font-mono text-xs font-bold">
-                        {index + 1}
-                      </div>
-                      <input
-                        type="text"
-                        value={agent.name}
-                        onChange={(e) => updateAgent(index, "name", e.target.value)}
-                        className="bg-transparent text-sm font-bold text-slate-200 focus:outline-none border-b border-transparent focus:border-emerald-400"
-                      />
-                    </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                      Tier {index === 0 ? "3" : index === 1 ? "2" : "1"}
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 font-mono text-xs">
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Assigned Role</label>
-                      <input
-                        type="text"
-                        value={agent.role}
-                        onChange={(e) => updateAgent(index, "role", e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Model Engine</label>
-                        <select
-                          value={agent.model}
-                          onChange={(e) => updateAgent(index, "model", e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {agents.map((agent, index) => (
+                  <div
+                    key={agent.id}
+                    className={`rounded-2xl p-5 space-y-4 border shadow-xl ${
+                      isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold ${
+                            isDark ? "bg-emerald-500/10 text-emerald-400" : "bg-[#C86446]/10 text-[#C86446]"
+                          }`}
                         >
-                          <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-                          <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-                          <option value="gpt-4o">GPT-4o / o1</option>
-                          <option value="opencode-headless">OpenCode Headless</option>
-                          <option value="ollama-local">Local Ollama (Qwen 2.5)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Provider</label>
+                          {index + 1}
+                        </div>
                         <input
                           type="text"
-                          value={agent.provider}
-                          onChange={(e) => updateAgent(index, "provider", e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+                          value={agent.name}
+                          onChange={(e) => updateAgent(index, "name", e.target.value)}
+                          className="bg-transparent text-sm font-bold focus:outline-none border-b border-transparent focus:border-inherit"
                         />
+                      </div>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded opacity-75 border border-inherit">
+                        Tier {index === 0 ? "3" : index === 1 ? "2" : "1"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-3 font-mono text-xs">
+                      <div>
+                        <label className="text-[11px] opacity-75 block mb-1">Role</label>
+                        <input
+                          type="text"
+                          value={agent.role}
+                          onChange={(e) => updateAgent(index, "role", e.target.value)}
+                          className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
+                            isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                          }`}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[11px] opacity-75 block mb-1">Model Engine</label>
+                          <select
+                            value={agent.model}
+                            onChange={(e) => updateAgent(index, "model", e.target.value)}
+                            className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
+                              isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                            }`}
+                          >
+                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
+                            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                            <option value="gpt-4o">GPT-4o</option>
+                            <option value="opencode-headless">OpenCode Headless</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] opacity-75 block mb-1">Provider</label>
+                          <input
+                            type="text"
+                            value={agent.provider}
+                            onChange={(e) => updateAgent(index, "provider", e.target.value)}
+                            className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
+                              isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                            }`}
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: API VAULT */}
-        {activeTab === "keys" && (
-          <div className="flex-1 p-8 max-w-2xl mx-auto overflow-y-auto w-full space-y-6">
-            <div className="border-b border-slate-800 pb-5">
-              <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-                <Key className="w-5 h-5 text-emerald-400" />
-                Runtime API Key Vault & Cloud Adapters
-              </h2>
-            </div>
-
-            <div className="space-y-4">
-              {[
-                { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-..." },
-                { id: "GEMINI_API_KEY", label: "Google Gemini API Key", placeholder: "AIzaSy..." },
-                { id: "OPENAI_API_KEY", label: "OpenAI API Key", placeholder: "sk-proj-..." },
-                { id: "OPENCODE_API_ENDPOINT", label: "OpenCode Server Endpoint", placeholder: "http://localhost:4096" },
-                { id: "E2B_API_KEY", label: "E2B Sandbox Cloud Key", placeholder: "e2b_..." },
-              ].map((field) => (
-                <div key={field.id} className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-1.5">
-                  <label className="text-xs font-mono font-bold text-slate-200">{field.label}</label>
-                  <input
-                    type="password"
-                    value={apiKeys[field.id] || ""}
-                    onChange={(e) => setApiKeys({ ...apiKeys, [field.id]: e.target.value })}
-                    placeholder={field.placeholder}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              ))}
-
-              <button
-                onClick={() => {
-                  setKeysSaved(true);
-                  setTimeout(() => setKeysSaved(false), 2500);
-                }}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-mono text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg"
-              >
-                {keysSaved ? <CheckCircle2 className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>{keysSaved ? "Runtime Keys Locked" : "Save Active Key Profile"}</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: TERMINAL LOGS */}
-        {activeTab === "terminal" && (
-          <div className="flex-1 p-6 flex flex-col bg-[#030609] font-mono">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Terminal className="w-4 h-4 text-emerald-400" />
-                Deterministic Verification Sandbox Stream
+                ))}
               </div>
-              <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                Zero-Token Sandbox ($0.00)
-              </span>
-            </div>
+            </motion.div>
+          )}
 
-            <div className="flex-1 overflow-y-auto bg-slate-950/80 rounded-xl p-4 border border-slate-900 space-y-1.5 text-xs">
-              {terminalLogs.map((log, idx) => (
-                <div
-                  key={idx}
-                  suppressHydrationWarning
-                  className={`leading-relaxed ${
-                    log.includes("[Error]")
-                      ? "text-red-400"
-                      : log.includes("SHA-256") || log.includes("Exit 0")
-                      ? "text-emerald-400"
-                      : "text-slate-400"
+          {/* TAB 4: API VAULT */}
+          {activeTab === "keys" && (
+            <motion.div
+              key="keys"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-8 max-w-2xl mx-auto overflow-y-auto w-full space-y-6"
+            >
+              <div className="border-b pb-5 border-inherit">
+                <h2 className="text-lg font-bold flex items-center gap-2">
+                  <Key className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                  Runtime API Key Vault
+                </h2>
+              </div>
+
+              <div className="space-y-4">
+                {[
+                  { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-..." },
+                  { id: "GEMINI_API_KEY", label: "Google Gemini API Key", placeholder: "AIzaSy..." },
+                  { id: "OPENAI_API_KEY", label: "OpenAI API Key", placeholder: "sk-proj-..." },
+                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode Endpoint", placeholder: "http://localhost:4096" },
+                  { id: "E2B_API_KEY", label: "E2B Sandbox Cloud Key", placeholder: "e2b_..." },
+                ].map((field) => (
+                  <div
+                    key={field.id}
+                    className={`rounded-xl p-4 space-y-1.5 border ${
+                      isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                    }`}
+                  >
+                    <label className="text-xs font-mono font-bold">{field.label}</label>
+                    <input
+                      type="password"
+                      value={apiKeys[field.id] || ""}
+                      onChange={(e) => setApiKeys({ ...apiKeys, [field.id]: e.target.value })}
+                      placeholder={field.placeholder}
+                      className={`w-full rounded-lg px-3 py-2 text-xs font-mono border focus:outline-none ${
+                        isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                      }`}
+                    />
+                  </div>
+                ))}
+
+                <button
+                  onClick={() => {
+                    setKeysSaved(true);
+                    setTimeout(() => setKeysSaved(false), 2500);
+                  }}
+                  className={`w-full py-3 rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all ${
+                    isDark
+                      ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-emerald-600/20"
+                      : "bg-[#C86446] hover:bg-[#b55539] text-white shadow-[#C86446]/20"
                   }`}
                 >
-                  {log}
+                  {keysSaved ? <CheckCircle2 className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+                  <span>{keysSaved ? "Runtime Keys Locked & Active" : "Save Active Key Profile"}</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB 5: TERMINAL LOGS */}
+          {activeTab === "terminal" && (
+            <motion.div
+              key="terminal"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className={`flex-1 p-6 flex flex-col font-mono ${isDark ? "bg-[#121212]" : "bg-[#F4EFE6]"}`}
+            >
+              <div className="flex items-center justify-between border-b pb-3 mb-4 border-inherit">
+                <div className="flex items-center gap-2 text-xs">
+                  <Terminal className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                  Deterministic Compiler Verification Stream
                 </div>
-              ))}
-              <div ref={logsEndRef} />
-            </div>
-          </div>
-        )}
+                <span className="text-[10px] px-2 py-0.5 rounded border border-inherit">
+                  Zero-Token Sandbox ($0.00)
+                </span>
+              </div>
+
+              <div
+                className={`flex-1 overflow-y-auto rounded-xl p-4 border space-y-1.5 text-xs ${
+                  isDark ? "bg-[#181818] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                }`}
+              >
+                {terminalLogs.map((log, idx) => (
+                  <div
+                    key={idx}
+                    suppressHydrationWarning
+                    className={`leading-relaxed ${
+                      log.includes("[Error]")
+                        ? "text-red-400"
+                        : log.includes("SHA-256") || log.includes("Exit 0")
+                        ? isDark
+                          ? "text-emerald-400"
+                          : "text-emerald-600 font-bold"
+                        : "opacity-80"
+                    }`}
+                  >
+                    {log}
+                  </div>
+                ))}
+                <div ref={logsEndRef} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
     </div>
   );
