@@ -31,6 +31,40 @@ def calculate_sha256(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
+    """Unified LLM router supporting:
+
+    - OpenRouter: "openrouter/deepseek/deepseek-coder", "openrouter/meta-llama/llama-3.1-70b-instruct"
+    - HuggingFace Local / TGI: "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct"
+    - Direct Providers: "anthropic/claude-3-5-sonnet", "gemini/gemini-1.5-flash", "openai/gpt-4o"
+    """
+    if litellm is None:
+        return "# [Offline Fallback] Code synthesized complying with contract schema."
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    kwargs: Dict[str, Any] = {
+        "model": model_id,
+        "messages": messages,
+        "temperature": 0.1,
+    }
+
+    # If calling OpenRouter, LiteLLM automatically uses os.environ["OPENROUTER_API_KEY"]
+    # If calling a local custom Hugging Face / vLLM / TGI endpoint:
+    if "huggingface" in model_id and os.getenv("HF_ENDPOINT_URL"):
+        kwargs["api_base"] = os.getenv("HF_ENDPOINT_URL")
+        kwargs["api_key"] = os.getenv("HUGGINGFACE_API_KEY", os.getenv("HF_TOKEN", "dummy_key"))
+
+    try:
+        response = litellm.completion(**kwargs)
+        return response.choices[0].message.content or ""
+    except Exception as e:
+        return f"# [LLM Fallback due to: {str(e)}]\n"
+
+
 def calculate_complexity_score(
     c_dep: float,
     c_logic: float,

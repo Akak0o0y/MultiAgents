@@ -258,10 +258,12 @@ async def stream_project_events(thread_id: str) -> Any:
 @app.post("/api/chat")
 async def chat_endpoint(payload: ChatPayload) -> Any:
     """Conversational endpoint with dynamic API key injection and fleet customization."""
-    # 1. Apply runtime API keys dynamically
+    # 1. Apply runtime API keys dynamically (OpenRouter, Hugging Face, Anthropic, Gemini, OpenAI)
     for key_name, key_val in payload.api_keys.items():
         if key_val:
             os.environ[key_name] = key_val
+            if key_name == "HUGGINGFACE_API_KEY":
+                os.environ["HF_TOKEN"] = key_val
 
     # 2. Initialize or recover thread session
     thread_id = payload.thread_id or "cagent_session_live"

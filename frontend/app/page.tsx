@@ -69,6 +69,9 @@ export default function MissionControlDashboard() {
 
   // API Key Vault
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({
+    OPENROUTER_API_KEY: "",
+    HUGGINGFACE_API_KEY: "",
+    HF_ENDPOINT_URL: "",
     ANTHROPIC_API_KEY: "",
     GEMINI_API_KEY: "",
     OPENAI_API_KEY: "",
@@ -1024,15 +1027,32 @@ export default function MissionControlDashboard() {
                           <select
                             value={agent.model}
                             onChange={(e) => updateAgent(index, "model", e.target.value)}
-                            className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
-                              isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                            className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
+                              isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
                             }`}
                           >
-                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-                            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-                            <option value="gpt-4o">GPT-4o</option>
-                            <option value="opencode-headless">OpenCode Headless</option>
+                            <optgroup label="OpenRouter (200+ Multi-Model Router)">
+                              <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder V2.5</option>
+                              <option value="openrouter/meta-llama/llama-3.1-405b-instruct">OpenRouter: Llama 3.1 405B</option>
+                              <option value="openrouter/meta-llama/llama-3.1-70b-instruct">OpenRouter: Llama 3.1 70B</option>
+                              <option value="openrouter/qwen/qwen-2.5-coder-32b-instruct">OpenRouter: Qwen 2.5 Coder 32B</option>
+                              <option value="openrouter/anthropic/claude-3.5-sonnet">OpenRouter: Claude 3.5 Sonnet</option>
+                            </optgroup>
+
+                            <optgroup label="Hugging Face & Local Models">
+                              <option value="huggingface/Qwen/Qwen2.5-Coder-7B-Instruct">HuggingFace: Qwen 2.5 Coder 7B (Local/TGI)</option>
+                              <option value="huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct">HuggingFace: Llama 3.1 8B (Local)</option>
+                              <option value="huggingface/mistralai/Mistral-7B-Instruct-v0.3">HuggingFace: Mistral 7B (Local)</option>
+                            </optgroup>
+
+                            <optgroup label="Direct Commercial Providers">
+                              <option value="claude-3-5-sonnet">Direct: Anthropic Claude 3.5 Sonnet</option>
+                              <option value="gemini-1.5-flash">Direct: Google Gemini 1.5 Flash</option>
+                              <option value="gpt-4o">Direct: OpenAI GPT-4o / o1</option>
+                              <option value="opencode-headless">Local: OpenCode Headless</option>
+                            </optgroup>
                           </select>
+
                         </div>
 
                         <div>
@@ -1072,11 +1092,14 @@ export default function MissionControlDashboard() {
 
               <div className="space-y-4">
                 {[
-                  { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-..." },
-                  { id: "GEMINI_API_KEY", label: "Google Gemini API Key", placeholder: "AIzaSy..." },
-                  { id: "OPENAI_API_KEY", label: "OpenAI API Key", placeholder: "sk-proj-..." },
-                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode Endpoint", placeholder: "http://localhost:4096" },
-                  { id: "E2B_API_KEY", label: "E2B Sandbox Cloud Key", placeholder: "e2b_..." },
+                  { id: "OPENROUTER_API_KEY", label: "OpenRouter API Key (200+ Multi-Model Router)", placeholder: "sk-or-v1-...", desc: "Enables DeepSeek Coder, Llama 3.1 405B, Qwen 2.5 Coder, and Mistral via OpenRouter." },
+                  { id: "HUGGINGFACE_API_KEY", label: "Hugging Face Token (Local / Hub)", placeholder: "hf_...", desc: "Access to gated models and dedicated Hugging Face Inference Endpoints." },
+                  { id: "HF_ENDPOINT_URL", label: "Local Hugging Face / vLLM Endpoint URL (100% Offline)", placeholder: "http://localhost:8080/v1", desc: "Point to your local vLLM, Text-Generation-Inference (TGI), or Ollama server." },
+                  { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-...", desc: "Direct Claude 3.5 Sonnet & Claude 3.7 access." },
+                  { id: "GEMINI_API_KEY", label: "Google Gemini API Key", placeholder: "AIzaSy...", desc: "Direct Gemini 1.5 Flash & 2.5 Pro access." },
+                  { id: "OPENAI_API_KEY", label: "OpenAI API Key", placeholder: "sk-proj-...", desc: "Direct GPT-4o and o1 reasoning models." },
+                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode Endpoint", placeholder: "http://localhost:4096", desc: "Local OpenCode headless compiler engine." },
+                  { id: "E2B_API_KEY", label: "E2B Sandbox Cloud Key", placeholder: "e2b_...", desc: "Cloud code interpreter sandboxes." },
                 ].map((field) => (
                   <div
                     key={field.id}
@@ -1084,9 +1107,11 @@ export default function MissionControlDashboard() {
                       isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
                     }`}
                   >
-                    <label className="text-xs font-mono font-bold">{field.label}</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-mono font-bold">{field.label}</label>
+                    </div>
                     <input
-                      type="password"
+                      type={field.id.includes("URL") || field.id.includes("ENDPOINT") ? "text" : "password"}
                       value={apiKeys[field.id] || ""}
                       onChange={(e) => setApiKeys({ ...apiKeys, [field.id]: e.target.value })}
                       placeholder={field.placeholder}
@@ -1094,8 +1119,10 @@ export default function MissionControlDashboard() {
                         isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
                       }`}
                     />
+                    <p className="text-[11px] opacity-60 font-mono">{field.desc}</p>
                   </div>
                 ))}
+
 
                 <button
                   onClick={() => {
