@@ -129,13 +129,16 @@ def verify(
 
 @cli.command("bench")
 def bench(
-    dataset: str = typer.Option("princeton-nlp/SWE-bench_Lite", "--dataset", "-d", help="HuggingFace dataset name"),
+    dataset: str = typer.Option("princeton-nlp/SWE-bench_Lite", "--dataset", "-d", "--suite", help="HuggingFace dataset name or suite (e.g. swe-lite)"),
     split: str = typer.Option("test", "--split", help="Dataset split to evaluate"),
-    max_instances: int = typer.Option(5, "--max-instances", "-n", help="Number of instances to evaluate"),
+    max_instances: int = typer.Option(5, "--max-instances", "-n", "--limit", help="Number of instances to evaluate"),
     output: str = typer.Option("predictions.jsonl", "--output", "-o", help="Path to write predictions JSONL"),
     model_name: str = typer.Option("contract-agent-v2", "--model-name", "-m", help="Identifier in predictions"),
 ) -> None:
     """Run SWE-bench Lite benchmark evaluations and export predictions.jsonl."""
+    if dataset.lower() in ("swe-lite", "swe-bench-lite", "lite"):
+        dataset = "princeton-nlp/SWE-bench_Lite"
+
     console.print(
         Panel(
             f"[bold cyan][BENCHMARK] SWE-bench Lite Evaluator[/bold cyan]\n"
