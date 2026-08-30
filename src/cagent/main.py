@@ -1,10 +1,10 @@
-"""FastAPI Telemetry Server with Server-Sent Events (SSE) streaming."""
+"""FastAPI Telemetry & Mission Control Studio Server with Server-Sent Events (SSE) streaming."""
 
 import asyncio
 import json
 import os
 import uuid
-from typing import Any, AsyncGenerator, Dict, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -20,11 +20,12 @@ except ImportError:
 from cagent.graph.pipeline import create_contract_pipeline
 from cagent.graph.state import ComplexityTier, ProjectState
 from cagent.sandbox.docker_runner import DockerSandboxManager
+from cagent.sandbox.e2b_runner import E2BSandboxManager
 
 app = FastAPI(
-    title="MultiAgents Telemetry & Chat API",
-    version="2.0.0",
-    description="Server-Sent Events streaming telemetry and conversational chatbot API for contract-driven multi-agent pipelines.",
+    title="cagent Multi-Agent Studio API",
+    version="2.1.0",
+    description="Mission Control, dynamic fleet configuration, and Server-Sent Events streaming server for contract-driven multi-agent pipelines.",
 )
 
 # CORS Configuration
@@ -40,7 +41,28 @@ app.add_middleware(
 # In-memory session registry for telemetry streams & chat threads
 PROJECT_SESSIONS: Dict[str, Dict[str, Any]] = {}
 EVENT_QUEUES: Dict[str, asyncio.Queue] = {}
-CHAT_SESSIONS: Dict[str, Dict[str, Any]] = {}
+SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+
+class AgentRoleConfig(BaseModel):
+    """Configuration for an individual agent persona in the fleet."""
+
+    id: str
+    name: str
+    role: str  # "leader" | "opencode_builder" | "qa_verifier" | "security_guard" | "fullstack"
+    model: str  # "claude-3-5-sonnet" | "gemini-1.5-flash" | "gpt-4o" | "opencode-headless"
+    provider: str
+
+
+class ChatPayload(BaseModel):
+    """Payload for conversational multi-agent studio with fleet and key vault support."""
+
+    thread_id: str = Field(default="cagent_session_live", description="Session identifier")
+    message: str = Field(description="User prompt or instruction")
+    workspace_path: str = Field(default="./workspace", description="Target workspace directory")
+    api_keys: Dict[str, str] = Field(default_factory=dict, description="Dynamic runtime API keys")
+    agent_fleet: List[AgentRoleConfig] = Field(default_factory=list, description="Configured agent personas")
+    prefer_cloud_sandbox: bool = Field(default=False, description="Use E2B cloud sandbox instead of local Docker")
 
 
 class RunProjectRequest(BaseModel):
@@ -60,18 +82,10 @@ class RunProjectResponse(BaseModel):
     stream_url: str
 
 
-class ChatMessageRequest(BaseModel):
-    """Payload for conversational multi-agent chat."""
-
-    thread_id: str = Field(default="chat_session_default", description="Conversation session identifier")
-    message: str = Field(description="User prompt or instruction")
-    workspace_path: str = Field(default="./workspace", description="Target workspace path")
-
-
 @app.get("/health")
 async def health_check() -> Dict[str, str]:
     """Service health verification endpoint."""
-    return {"status": "healthy", "service": "contract-agent", "version": "2.0.0"}
+    return {"status": "healthy", "service": "contract-agent", "version": "2.1.0"}
 
 
 async def _execute_pipeline_task(thread_id: str, request: RunProjectRequest) -> None:
@@ -233,60 +247,65 @@ async def stream_project_events(thread_id: str) -> Any:
 
 
 @app.post("/api/chat")
-async def handle_chat(req: ChatMessageRequest) -> Any:
-    """Initializes or continues an agentic conversation thread streaming step events in real time."""
-    thread_id = req.thread_id or f"chat_{uuid.uuid4().hex[:8]}"
+async def chat_endpoint(payload: ChatPayload) -> Any:
+    """Conversational endpoint with dynamic API key injection and fleet customization."""
+    # 1. Apply runtime API keys dynamically
+    for key_name, key_val in payload.api_keys.items():
+        if key_val:
+            os.environ[key_name] = key_val
 
-    if thread_id not in CHAT_SESSIONS:
-        sandbox = DockerSandboxManager(workspace_path=req.workspace_path)
+    # 2. Initialize or recover thread session
+    thread_id = payload.thread_id or "cagent_session_live"
+
+    if thread_id not in SESSIONS:
+        if payload.prefer_cloud_sandbox and os.getenv("E2B_API_KEY"):
+            sandbox = E2BSandboxManager()
+        else:
+            sandbox = DockerSandboxManager(workspace_path=payload.workspace_path)
         try:
             await sandbox.initialize()
         except Exception:
-            pass  # Fall back to local execution gracefully if Docker daemon is not active
+            pass  # Fall back gracefully to local execution if Docker is offline
 
-        CHAT_SESSIONS[thread_id] = {
-            "sandbox": sandbox,
-            "history": [],
-            "state": {
-                "prompt": req.message,
-                "workspace_path": req.workspace_path,
-                "max_retries": 2,
-                "thread_id": thread_id,
-                "complexity_score": 0.0,
-                "model_tier": ComplexityTier.TIER_2_SONNET,
-                "weights": {
-                    "w_dep": 0.20,
-                    "w_logic": 0.35,
-                    "w_schema": 0.25,
-                    "w_security": 0.20,
-                },
-                "contracts": {},
-                "active_contract_hash": "",
-                "tasks": [],
-                "current_task_index": 0,
-                "manifests": [],
-                "verification_results": [],
-                "iteration_count": 0,
-                "circuit_breaker_triggered": False,
-                "hitl_required": False,
-                "hitl_reason": None,
-                "git_patch": None,
-                "status": "started",
-                "error": None,
+        state: ProjectState = {
+            "prompt": payload.message,
+            "workspace_path": payload.workspace_path,
+            "max_retries": 2,
+            "thread_id": thread_id,
+            "complexity_score": 0.0,
+            "model_tier": ComplexityTier.TIER_2_SONNET,
+            "weights": {
+                "w_dep": 0.20,
+                "w_logic": 0.35,
+                "w_schema": 0.25,
+                "w_security": 0.20,
             },
+            "contracts": {},
+            "active_contract_hash": "",
+            "tasks": [],
+            "current_task_index": 0,
+            "manifests": [],
+            "verification_results": [],
+            "iteration_count": 0,
+            "circuit_breaker_triggered": False,
+            "hitl_required": False,
+            "hitl_reason": None,
+            "git_patch": None,
+            "status": "started",
+            "error": None,
         }
+        SESSIONS[thread_id] = {"sandbox": sandbox, "state": state}
     else:
-        # Preserve session contracts and update user instruction
-        session_state = CHAT_SESSIONS[thread_id]["state"]
-        session_state["prompt"] = req.message
-        session_state["status"] = "in_progress"
-        session_state["iteration_count"] = 0
+        SESSIONS[thread_id]["state"]["prompt"] = payload.message
+        SESSIONS[thread_id]["state"]["status"] = "in_progress"
+        SESSIONS[thread_id]["state"]["iteration_count"] = 0
 
-    session_data = CHAT_SESSIONS[thread_id]
-    current_state = session_data["state"]
-    current_state["prompt"] = req.message
+    session = SESSIONS[thread_id]
+    sandbox = session["sandbox"]
+    current_state = session["state"]
+    current_state["prompt"] = payload.message
     pipeline = create_contract_pipeline()
-    config = {"configurable": {"thread_id": thread_id, "sandbox": session_data.get("sandbox")}}
+    config = {"configurable": {"thread_id": thread_id, "sandbox": sandbox}}
 
     NODE_NAME_MAP = {
         "task_decomposer_node": "complexity_scoring",
@@ -297,15 +316,17 @@ async def handle_chat(req: ChatMessageRequest) -> Any:
         "finalize_node": "pipeline_completion",
     }
 
-    async def stream_agent_events() -> AsyncGenerator[str, None]:
+    async def event_generator() -> AsyncGenerator[str, None]:
         try:
-            # Yield initial acknowledgment
-            init_payload = {
-                "agent": "complexity_scoring",
-                "data": {"status": "analyzing", "prompt": req.message, "thread_id": thread_id},
+            # Emit fleet status event
+            fleet_info = [a.model_dump() for a in payload.agent_fleet]
+            fleet_payload = {
+                "status": "running",
+                "active_agents": len(payload.agent_fleet),
+                "fleet": fleet_info,
             }
-            yield f"event: agent_event\ndata: {json.dumps(init_payload)}\n\n"
-            yield f"data: {json.dumps(init_payload)}\n\n"
+            yield f"event: fleet_status\ndata: {json.dumps(fleet_payload)}\n\n"
+            yield f"data: {json.dumps({'agent': 'complexity_scoring', 'data': {'status': 'analyzing', 'fleet': fleet_info}})}\n\n"
 
             stream_iter = (
                 pipeline.astream(current_state, config=config)
@@ -318,12 +339,15 @@ async def handle_chat(req: ChatMessageRequest) -> Any:
                     for node_name, node_output in chunk.items():
                         mapped_agent = NODE_NAME_MAP.get(node_name, node_name)
                         clean_data = _serialize_state_element(node_output)
-                        # Save state back into session memory
                         if isinstance(node_output, dict):
                             current_state.update(clean_data)
-                        event_payload = {"agent": mapped_agent, "data": clean_data}
-                        yield f"event: agent_event\ndata: {json.dumps(event_payload)}\n\n"
-                        yield f"data: {json.dumps(event_payload)}\n\n"
+                        data_payload = {
+                            "agent": mapped_agent,
+                            "data": clean_data,
+                            "fleet": fleet_info,
+                        }
+                        yield f"event: agent_event\ndata: {json.dumps(data_payload)}\n\n"
+                        yield f"data: {json.dumps(data_payload)}\n\n"
             else:
                 for chunk in pipeline.stream(current_state, config=config):
                     for node_name, node_output in chunk.items():
@@ -331,19 +355,24 @@ async def handle_chat(req: ChatMessageRequest) -> Any:
                         clean_data = _serialize_state_element(node_output)
                         if isinstance(node_output, dict):
                             current_state.update(clean_data)
-                        event_payload = {"agent": mapped_agent, "data": clean_data}
-                        yield f"event: agent_event\ndata: {json.dumps(event_payload)}\n\n"
-                        yield f"data: {json.dumps(event_payload)}\n\n"
+                        data_payload = {
+                            "agent": mapped_agent,
+                            "data": clean_data,
+                            "fleet": fleet_info,
+                        }
+                        yield f"event: agent_event\ndata: {json.dumps(data_payload)}\n\n"
+                        yield f"data: {json.dumps(data_payload)}\n\n"
 
-            done_payload = {"status": "done", "thread_id": thread_id}
+            done_payload = {"message": "Pipeline completed successfully.", "thread_id": thread_id}
             yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
             yield f"data: {json.dumps({'agent': 'done', 'data': done_payload})}\n\n"
-        except Exception as e:
-            error_payload = {"agent": "error", "data": {"error": str(e)}}
-            yield f"event: error\ndata: {json.dumps(error_payload)}\n\n"
-            yield f"data: {json.dumps(error_payload)}\n\n"
 
-    return StreamingResponse(stream_agent_events(), media_type="text/event-stream")
+        except Exception as e:
+            error_payload = {"error": str(e)}
+            yield f"event: error\ndata: {json.dumps(error_payload)}\n\n"
+            yield f"data: {json.dumps({'agent': 'error', 'data': error_payload})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:
