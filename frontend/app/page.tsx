@@ -25,7 +25,6 @@ import {
   Code2,
   FolderOpen,
   Users,
-  ExternalLink,
 } from "lucide-react";
 
 // Dynamically import Monaco Editor to avoid SSR window issues in Next.js 14
@@ -56,6 +55,8 @@ interface WorkspaceFile {
 }
 
 export default function MissionControlDashboard() {
+  const [mounted, setMounted] = useState(false);
+
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<"workspace" | "code" | "fleet" | "keys" | "terminal">("workspace");
 
@@ -105,7 +106,7 @@ export default function MissionControlDashboard() {
       sender: "leader",
       agent: "Leader Orchestrator",
       text: "System operational. SHA-256 contract gatekeeper active with O(N) context scaling. Use the Workspace Explorer tab to view and live-edit generated files.",
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: "Ready",
     },
   ]);
   const [input, setInput] = useState("");
@@ -136,6 +137,10 @@ export default function MissionControlDashboard() {
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isProcessing]);
 
@@ -148,6 +153,11 @@ export default function MissionControlDashboard() {
     if (!selectedFilePath) return;
     fetchFileContent(selectedFilePath);
   }, [selectedFilePath]);
+
+  const getClientTime = (): string => {
+    if (typeof window === "undefined") return "00:00:00";
+    return new Date().toLocaleTimeString("en-US", { hour12: false });
+  };
 
   const fetchWorkspaceFiles = async () => {
     try {
@@ -255,7 +265,7 @@ export default function MissionControlDashboard() {
       id: Date.now().toString(),
       sender: "user",
       text: userText,
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: getClientTime(),
     };
 
     setMessages((prev) => [...prev, userMsg]);
@@ -293,9 +303,12 @@ export default function MissionControlDashboard() {
         const lines = chunk.split("\n");
 
         for (const line of lines) {
-          if (line.startsWith("data: ")) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("data: ")) {
             try {
-              const parsed = JSON.parse(line.replace("data: ", ""));
+              const rawJson = trimmed.slice(6);
+              const parsed = JSON.parse(rawJson);
+
               if (parsed.agent) {
                 if (parsed.agent === "complexity_scoring") {
                   setTerminalLogs((prev) => [
@@ -318,7 +331,7 @@ export default function MissionControlDashboard() {
                       agent: "Leader Architect",
                       text: "Synthesized SHA-256 schema contract. Bound interfaces created for downstream workers.",
                       contracts: parsed.data.contracts,
-                      timestamp: new Date().toLocaleTimeString(),
+                      timestamp: getClientTime(),
                     },
                   ]);
                   setAgents((prev) =>
@@ -347,7 +360,7 @@ export default function MissionControlDashboard() {
                       sender: "system",
                       agent: "Deterministic Verifier",
                       text: "Zero-token compiler checks passed (Exit Code 0). All contract type invariants satisfied.",
-                      timestamp: new Date().toLocaleTimeString(),
+                      timestamp: getClientTime(),
                     },
                   ]);
                   setAgents((prev) => prev.map((a) => ({ ...a, status: "completed" })));
@@ -367,7 +380,7 @@ export default function MissionControlDashboard() {
           id: `${Date.now()}_err`,
           sender: "system",
           text: "Failed to connect to cagent backend. Ensure FastAPI is running on port 8000.",
-          timestamp: new Date().toLocaleTimeString(),
+          timestamp: getClientTime(),
         },
       ]);
     } finally {
@@ -375,8 +388,22 @@ export default function MissionControlDashboard() {
     }
   };
 
+  if (!mounted) {
+    return (
+      <div className="flex h-screen bg-[#06090e] items-center justify-center font-mono text-emerald-400">
+        <div className="flex items-center gap-3">
+          <RefreshCw className="w-5 h-5 animate-spin" />
+          <span>Loading MultiAgents Studio...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-screen bg-[#06090e] text-slate-100 font-sans antialiased overflow-hidden selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div
+      suppressHydrationWarning
+      className="flex h-screen bg-[#06090e] text-slate-100 font-sans antialiased overflow-hidden selection:bg-emerald-500/30 selection:text-emerald-200"
+    >
       {/* SIDEBAR NAVIGATION */}
       <aside className="w-16 border-r border-slate-800/80 bg-slate-950/60 backdrop-blur-xl flex flex-col items-center justify-between py-5 z-20">
         <div className="flex flex-col items-center gap-6">
@@ -511,7 +538,9 @@ export default function MissionControlDashboard() {
                         <span className="font-mono text-[11px] font-bold text-emerald-400">
                           {msg.agent || (msg.sender === "user" ? "User Prompt" : "System")}
                         </span>
-                        <span className="text-[10px] text-slate-500 font-mono">{msg.timestamp}</span>
+                        <span suppressHydrationWarning className="text-[10px] text-slate-500 font-mono">
+                          {msg.timestamp}
+                        </span>
                       </div>
 
                       <div className="text-slate-200">{msg.text}</div>
@@ -906,6 +935,7 @@ export default function MissionControlDashboard() {
               {terminalLogs.map((log, idx) => (
                 <div
                   key={idx}
+                  suppressHydrationWarning
                   className={`leading-relaxed ${
                     log.includes("[Error]")
                       ? "text-red-400"
@@ -914,7 +944,6 @@ export default function MissionControlDashboard() {
                       : "text-slate-400"
                   }`}
                 >
-                  <span className="text-slate-600 mr-2">[{new Date().toLocaleTimeString()}]</span>
                   {log}
                 </div>
               ))}
