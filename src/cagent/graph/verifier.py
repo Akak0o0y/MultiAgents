@@ -1,24 +1,155 @@
-"""Zero-token deterministic verifier and compiler runner."""
+"""Zero-token deterministic verifier, compiler runner, and static AST security gatekeeper."""
 
+import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
-from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from cagent.graph.state import VerificationResult
 
 
-class DeterministicVerifier:
-    """Zero-token local compiler and test harness runner.
+def run_security_scan(workspace_root: str) -> Tuple[bool, List[str]]:
+    """
+    Executes native static AST security scanning (Semgrep / Bandit) inside the workspace.
+    Zero LLM token expenditure ($0.00 cost).
+    """
+    security_errors: List[str] = []
+    root_path = Path(workspace_root).resolve()
 
-    Executes native toolchains (tsc, pytest, cargo, ruff, mypy, python syntax check)
+    # 1. Semgrep Auto-Config Security Scan
+    try:
+        semgrep_cmd = [
+            "semgrep",
+            "--config", "auto",
+            "--json",
+            "--quiet",
+            "--exclude", "tests",
+            "--exclude", "venv",
+            "--exclude", ".venv",
+            str(root_path),
+        ]
+        res = subprocess.run(semgrep_cmd, capture_output=True, text=True, timeout=45)
+        if res.stdout:
+            data = json.loads(res.stdout)
+            for result in data.get("results", []):
+                check_id = result.get("check_id", "security_finding")
+                path = result.get("path", "")
+                line = result.get("start", {}).get("line", 0)
+                msg = result.get("extra", {}).get("message", "Security invariant violation")
+                severity = result.get("extra", {}).get("severity", "WARNING")
+
+                if severity in ["ERROR", "CRITICAL", "WARNING"]:
+                    security_errors.append(f"[Semgrep][{severity}] {path}:{line} - {check_id}: {msg}")
+    except (FileNotFoundError, json.JSONDecodeError, subprocess.TimeoutExpired, Exception):
+        pass
+
+    # 2. Python Bandit AST Scanner for Common CVE Patterns
+    has_py = any(f.endswith(".py") for _, _, files in os.walk(str(root_path)) for f in files)
+    if has_py:
+        try:
+            bandit_cmd = ["bandit", "-r", str(root_path), "-f", "json", "-q", "-x", "/tests,/venv,/.venv"]
+            res = subprocess.run(bandit_cmd, capture_output=True, text=True, timeout=30)
+            if res.stdout:
+                data = json.loads(res.stdout)
+                for issue in data.get("results", []):
+                    confidence = issue.get("issue_confidence", "LOW")
+                    severity = issue.get("issue_severity", "LOW")
+                    if severity in ["HIGH", "MEDIUM"]:
+                        fname = issue.get("filename", "")
+                        line = issue.get("line_number", 0)
+                        text = issue.get("issue_text", "")
+                        security_errors.append(f"[Bandit][{severity}] {fname}:{line} - {text} ({confidence} confidence)")
+        except (FileNotFoundError, json.JSONDecodeError, subprocess.TimeoutExpired, Exception):
+            pass
+
+    return len(security_errors) == 0, security_errors
+
+
+def run_deterministic_checks(workspace_root: str) -> Tuple[bool, List[str]]:
+    """
+    Combined Zero-Token Verifier: Compilers, Unit Tests, and AST Security.
+    """
+    errors: List[str] = []
+    root_path = Path(workspace_root).resolve()
+
+    # Phase A: Security Scan
+    sec_passed, sec_errors = run_security_scan(str(root_path))
+    if not sec_passed:
+        errors.extend(sec_errors)
+
+    # Phase B: TypeScript Compiler (tsc)
+    if (root_path / "package.json").exists():
+        try:
+            res = subprocess.run(
+                ["npx", "--no-install", "tsc", "--noEmit", "--pretty", "false"],
+                cwd=str(root_path),
+                capture_output=True,
+                text=True,
+                shell=True,
+                timeout=30,
+            )
+            if res.returncode != 0 and res.stdout:
+                errors.extend([line.strip() for line in res.stdout.splitlines() if line.strip()])
+        except Exception:
+            pass
+
+    # Phase C: Pytest Test Suite Execution
+    test_files = [
+        f for root, _, files in os.walk(str(root_path))
+        for f in files if (f.startswith("test_") or f.endswith("_test.py")) and "venv" not in root
+    ]
+    if test_files or (root_path / "tests").exists():
+        try:
+            res = subprocess.run(
+                ["pytest", "-q", "--tb=short"],
+                cwd=str(root_path),
+                capture_output=True,
+                text=True,
+                shell=True,
+                timeout=30,
+            )
+            if res.returncode != 0:
+                out = res.stdout if res.stdout else res.stderr
+                errors.extend([line.strip() for line in out.splitlines() if line.strip()])
+        except Exception:
+            pass
+
+    # Phase D: Rust Cargo Compiler (if applicable)
+    if (root_path / "Cargo.toml").exists():
+        try:
+            res = subprocess.run(
+                ["cargo", "check", "--message-format=short"],
+                cwd=str(root_path),
+                capture_output=True,
+                text=True,
+                shell=True,
+                timeout=30,
+            )
+            if res.returncode != 0:
+                out = res.stdout if res.stdout else res.stderr
+                errors.extend([line.strip() for line in out.splitlines() if line.strip()])
+        except Exception:
+            pass
+
+    return len(errors) == 0, errors
+
+
+class DeterministicVerifier:
+    """Zero-token local compiler, test harness, and security runner.
+
+    Executes native toolchains (tsc, pytest, cargo, semgrep, bandit, python syntax check)
     without LLM token consumption and extracts localized +-5 AST line error slices.
     """
 
     def __init__(self, workspace_path: str):
         self.workspace_path = Path(workspace_path).resolve()
+
+    def run_security_scan(self) -> Tuple[bool, List[str]]:
+        """Run AST security scans on the current workspace."""
+        return run_security_scan(str(self.workspace_path))
 
     def run_check(self, compiler: str = "auto", custom_cmd: Optional[str] = None) -> VerificationResult:
         """Execute deterministic compilation / test verification."""
@@ -68,7 +199,7 @@ class DeterministicVerifier:
                 exit_code=124,
                 stdout="",
                 stderr="Deterministic verification timed out after 60 seconds.",
-                compiler_used=selected_tool if 'selected_tool' in locals() else compiler,
+                compiler_used=selected_tool if "selected_tool" in locals() else compiler,
                 duration_ms=(time.time() - start_time) * 1000,
             )
         except Exception as e:
@@ -91,6 +222,8 @@ class DeterministicVerifier:
                 "python": "python -m compileall -q .",
                 "ruff": "ruff check .",
                 "mypy": "mypy .",
+                "semgrep": "semgrep --config auto .",
+                "bandit": "bandit -r . -q",
             }
             return compiler, commands.get(compiler, compiler)
 

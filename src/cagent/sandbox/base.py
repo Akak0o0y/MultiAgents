@@ -48,3 +48,6 @@ class AbstractSandboxRunner(ABC):
     async def cleanup(self) -> None:
         """Safely terminate and dispose container resources."""
         pass
+
+
+SandboxEnvironment = AbstractSandboxRunner

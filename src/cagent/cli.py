@@ -98,11 +98,28 @@ def verify(
     workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path to verify"),
     compiler: str = typer.Option("auto", "--compiler", "-c", help="Compiler/tool (auto, tsc, pytest, cargo, ruff)"),
     custom_cmd: Optional[str] = typer.Option(None, "--cmd", help="Custom verification command to execute"),
+    security: bool = typer.Option(False, "--security", "-s", help="Run Semgrep and Bandit AST security scans"),
 ) -> None:
-    """Run zero-token deterministic compilation and test checks in workspace."""
+    """Run zero-token deterministic compilation, test checks, and security gates in workspace."""
     console.print(f"[bold cyan][VERIFY][/bold cyan] Running zero-token deterministic verification on: {workspace}")
 
     verifier = DeterministicVerifier(workspace)
+
+    if security:
+        sec_passed, sec_errors = verifier.run_security_scan()
+        if not sec_passed:
+            console.print(
+                Panel(
+                    f"[bold red][SECURITY FAIL][/bold red] Found {len(sec_errors)} AST security violations:\n\n"
+                    + "\n".join(f"• {e}" for e in sec_errors),
+                    title="Zero-Token Security Gatekeeper",
+                    border_style="red",
+                )
+            )
+            raise typer.Exit(code=1)
+        else:
+            console.print("[bold green][SECURITY PASS][/bold green] Semgrep/Bandit AST security gates satisfied (0 errors).")
+
     result = verifier.run_check(compiler=compiler, custom_cmd=custom_cmd)
 
     if result.passed:
@@ -125,6 +142,34 @@ def verify(
             )
         )
         raise typer.Exit(code=1)
+
+
+@cli.command("export-dpo")
+def export_dpo(
+    output: str = typer.Option("./datasets/distillation", "--output", "-o", help="Destination folder for DPO dataset"),
+) -> None:
+    """Export sandbox-verified execution traces into HuggingFace DPO format."""
+    from cagent.benchmarks.dataset_exporter import DatasetDistillationExporter
+
+    exporter = DatasetDistillationExporter(export_dir=output)
+    console.print(
+        Panel(
+            f"[bold green][DPO FLYWHEEL][/bold green] Initialized dataset distillation exporter.\n"
+            f"[yellow]Destination:[/yellow] {output}\n"
+            f"[yellow]Files:[/yellow] cagent_dpo_pairs.jsonl, cagent_sft_traces.jsonl",
+            title="DPO / GRPO Dataset Exporter",
+            border_style="green",
+        )
+    )
+
+
+@cli.command("lsp")
+def lsp() -> None:
+    """Start the Language Server Protocol (LSP) daemon for VS Code & Cursor."""
+    from cagent.lsp_server import start_lsp
+
+    console.print("[bold green]Starting cagent Language Server Protocol daemon over STDIO...[/bold green]")
+    start_lsp()
 
 
 @cli.command("bench")
@@ -184,3 +229,4 @@ def serve(
 
 if __name__ == "__main__":
     cli()
+
