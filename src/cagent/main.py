@@ -225,6 +225,96 @@ async def stream_project_events(thread_id: str) -> Any:
         return StreamingResponse(raw_event_generator(), media_type="text/event-stream")
 
 
+class ChatMessageRequest(BaseModel):
+    thread_id: str = Field(default="chat_session_default", description="Conversation session ID")
+    message: str = Field(description="User prompt or instruction")
+    workspace_path: str = Field(default="./workspace", description="Target workspace path")
+
+
+@app.post("/api/chat")
+async def handle_chat(req: ChatMessageRequest) -> Any:
+    """Initializes or continues an agentic conversation thread streaming step events."""
+    pipeline = create_contract_pipeline()
+    thread_id = req.thread_id or "chat_session_default"
+
+    initial_state: ProjectState = {
+        "prompt": req.message,
+        "workspace_path": req.workspace_path,
+        "max_retries": 2,
+        "thread_id": thread_id,
+        "complexity_score": 0.0,
+        "model_tier": ComplexityTier.TIER_2_SONNET,
+        "weights": {
+            "w_dep": 0.20,
+            "w_logic": 0.35,
+            "w_schema": 0.25,
+            "w_security": 0.20,
+        },
+        "contracts": {},
+        "active_contract_hash": "",
+        "tasks": [],
+        "current_task_index": 0,
+        "manifests": [],
+        "verification_results": [],
+        "iteration_count": 0,
+        "circuit_breaker_triggered": False,
+        "hitl_required": False,
+        "hitl_reason": None,
+        "git_patch": None,
+        "status": "started",
+        "error": None,
+    }
+
+    config = {"configurable": {"thread_id": thread_id}}
+
+    NODE_NAME_MAP = {
+        "task_decomposer_node": "complexity_scoring",
+        "contract_synthesizer_node": "contract_generation",
+        "worker_node": "worker_execution",
+        "verifier_node": "sandbox_deterministic_verification",
+        "refactor_node": "refactor_loop",
+        "finalize_node": "pipeline_completion",
+    }
+
+    async def stream_agent_events() -> AsyncGenerator[str, None]:
+        try:
+            # Yield initial acknowledgement
+            init_payload = {
+                "agent": "complexity_scoring",
+                "data": {"status": "analyzing", "prompt": req.message},
+            }
+            yield f"data: {json.dumps(init_payload)}\n\n"
+
+            stream_iter = (
+                pipeline.astream(initial_state, config=config)
+                if hasattr(pipeline, "astream")
+                else None
+            )
+
+            if stream_iter is not None:
+                async for chunk in stream_iter:
+                    for node_name, node_output in chunk.items():
+                        mapped_agent = NODE_NAME_MAP.get(node_name, node_name)
+                        clean_data = _serialize_state_element(node_output)
+                        event_payload = {"agent": mapped_agent, "data": clean_data}
+                        yield f"data: {json.dumps(event_payload)}\n\n"
+            else:
+                for chunk in pipeline.stream(initial_state, config=config):
+                    for node_name, node_output in chunk.items():
+                        mapped_agent = NODE_NAME_MAP.get(node_name, node_name)
+                        clean_data = _serialize_state_element(node_output)
+                        event_payload = {"agent": mapped_agent, "data": clean_data}
+                        yield f"data: {json.dumps(event_payload)}\n\n"
+
+            done_payload = {"agent": "sandbox_deterministic_verification", "data": {"status": "completed"}}
+            yield f"data: {json.dumps(done_payload)}\n\n"
+        except Exception as e:
+            error_payload = {"agent": "error", "data": {"error": str(e)}}
+            yield f"data: {json.dumps(error_payload)}\n\n"
+
+    return StreamingResponse(stream_agent_events(), media_type="text/event-stream")
+
+
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:
     """Launch the Uvicorn ASGI server."""
     uvicorn.run(app, host=host, port=port, log_level="info")

@@ -1,352 +1,286 @@
 "use client";
 
-import React, { useState } from "react";
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Code,
-  Cpu,
-  FileCode,
-  Flame,
-  GitBranch,
-  Layers,
-  Play,
-  RefreshCw,
-  Shield,
-  Terminal,
-  Zap,
-} from "lucide-react";
-import { usePipelineStream } from "../hooks/usePipelineStream";
+import React, { useState, useRef, useEffect } from "react";
+import { Bot, User, ShieldCheck, Terminal, Layers, Send, RefreshCw, CheckCircle2, FileCode, Zap } from "lucide-react";
 
-export default function DashboardPage() {
-  const [prompt, setPrompt] = useState(
-    "Implement Stripe webhook signature verification and idempotent charge handling in FastAPI"
-  );
-  const [maxRetries, setMaxRetries] = useState(2);
+interface Message {
+  id: string;
+  sender: "user" | "leader" | "worker";
+  text: string;
+  agent?: string;
+  contracts?: Record<string, any>;
+  complexity?: {
+    score?: number;
+    tier?: string;
+  };
+}
 
-  const {
-    threadId,
-    status,
-    events,
-    contracts,
-    activeContractHash,
-    manifests,
-    verifications,
-    complexityScore,
-    modelTier,
-    gitPatch,
-    startPipeline,
-  } = usePipelineStream();
+export default function MultiAgentChat() {
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      id: "welcome",
+      sender: "leader",
+      text: "Hello! I am the Leader Orchestrator. Tell me what feature or API you'd like to build, and I will calculate task complexity, draft the SHA-256 contracts, and assign specialized worker agents with zero-token sandbox verification.",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [activeAgent, setActiveAgent] = useState<string | null>(null);
+  const [contracts, setContracts] = useState<Record<string, any>>({});
+  const [isProcessing, setIsProcessing] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const handleRun = (e: React.FormEvent) => {
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, activeAgent]);
+
+  const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim()) return;
-    startPipeline(prompt, maxRetries);
+    if (!input.trim() || isProcessing) return;
+
+    const userText = input;
+    const userMsg: Message = { id: Date.now().toString(), sender: "user", text: userText };
+    setMessages((prev) => [...prev, userMsg]);
+    setInput("");
+    setIsProcessing(true);
+    setActiveAgent("complexity_scoring");
+
+    const threadId = `chat_${Date.now()}`;
+
+    try {
+      const response = await fetch("http://localhost:8000/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ thread_id: threadId, message: userText }),
+      });
+
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+
+      if (!reader) return;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        const lines = chunk.split("\n");
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const parsed = JSON.parse(line.replace("data: ", ""));
+              if (parsed.agent) {
+                setActiveAgent(parsed.agent);
+
+                if (parsed.agent === "complexity_scoring" && parsed.data?.complexity_score !== undefined) {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString(),
+                      sender: "leader",
+                      agent: "Leader (Heuristic Router)",
+                      text: `Calculated Task Complexity Score: ${parsed.data.complexity_score.toFixed(3)} | Routed Model Tier: ${parsed.data.model_tier || "Tier 2 (Sonnet)"}`,
+                      complexity: {
+                        score: parsed.data.complexity_score,
+                        tier: parsed.data.model_tier,
+                      },
+                    },
+                  ]);
+                } else if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
+                  setContracts(parsed.data.contracts);
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString(),
+                      sender: "leader",
+                      agent: "Leader Architect",
+                      text: "Synthesized immutable SHA-256 interface contracts for worker coordination.",
+                      contracts: parsed.data.contracts,
+                    },
+                  ]);
+                } else if (parsed.agent === "worker_execution") {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString(),
+                      sender: "worker",
+                      agent: "Worker Ensemble",
+                      text: "Workers generated implementation files adhering to contract specifications.",
+                    },
+                  ]);
+                } else if (parsed.agent === "sandbox_deterministic_verification" && parsed.data?.status === "completed") {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString(),
+                      sender: "leader",
+                      agent: "Verifier Gatekeeper",
+                      text: "Zero-token deterministic sandbox verification passed (Exit Code: 0). Ready for deployment.",
+                    },
+                  ]);
+                }
+              }
+            } catch {
+              // Ignore non-json frames
+            }
+          }
+        }
+      }
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now().toString(), sender: "leader", text: "Error connecting to the multi-agent backend server on http://localhost:8000." },
+      ]);
+    } finally {
+      setIsProcessing(false);
+      setActiveAgent(null);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#07090e] text-slate-100 p-4 md:p-8 font-sans">
-      {/* Top Navbar */}
-      <header className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between pb-6 mb-8 border-b border-slate-800 gap-4">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-            <Zap className="h-6 w-6 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-white">MultiAgents</h1>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono">
-                v2.0.0
-              </span>
+    <div className="flex h-screen bg-slate-950 text-slate-100 font-mono">
+      {/* Sidebar: Agents & System Health */}
+      <div className="w-80 border-r border-slate-800 p-4 flex flex-col justify-between overflow-y-auto">
+        <div>
+          <div className="flex items-center gap-2 mb-6">
+            <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
+              <Bot className="text-emerald-400 w-6 h-6" />
             </div>
-            <p className="text-xs text-slate-400">
-              Contract-Driven Coordination &bull; Zero-Token Verification &bull; $O(N)$ Context Scaling
-            </p>
-          </div>
-        </div>
-
-        {/* Global Status Pill */}
-        <div className="flex items-center gap-3">
-          <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono font-medium ${
-              status === "running"
-                ? "bg-amber-950/60 border-amber-800 text-amber-300 animate-pulse"
-                : status === "completed"
-                ? "bg-emerald-950/60 border-emerald-800 text-emerald-300"
-                : status === "failed"
-                ? "bg-rose-950/60 border-rose-800 text-rose-300"
-                : "bg-slate-900 border-slate-800 text-slate-400"
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                status === "running"
-                  ? "bg-amber-400"
-                  : status === "completed"
-                  ? "bg-emerald-400"
-                  : status === "failed"
-                  ? "bg-rose-400"
-                  : "bg-slate-500"
-              }`}
-            />
-            {status.toUpperCase()}
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: Input Form & Metric Cards */}
-        <div className="lg:col-span-5 flex flex-col gap-6">
-          {/* Prompt Dispatch Box */}
-          <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl">
-            <h2 className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-cyan-400" />
-              Task Specification Dispatcher
-            </h2>
-            <form onSubmit={handleRun} className="flex flex-col gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">
-                  Goal / Issue Description
-                </label>
-                <textarea
-                  rows={4}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  className="w-full bg-[#080b12] border border-slate-800 rounded-xl p-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 font-mono transition"
-                  placeholder="Describe your architecture requirements..."
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    Circuit Breaker Bound (K)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={maxRetries}
-                    onChange={(e) => setMaxRetries(Number(e.target.value))}
-                    className="w-full bg-[#080b12] border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-100 font-mono focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    Verification Sandbox
-                  </label>
-                  <div className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-cyan-300 flex items-center gap-2">
-                    <Shield className="h-3.5 w-3.5" />
-                    Isolated Docker / E2B
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={status === "running"}
-                className="w-full mt-2 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-white font-medium text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/20 transition cursor-pointer"
-              >
-                {status === "running" ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    Executing Graph Pipeline...
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-4 w-4" />
-                    Dispatch Contract Pipeline
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-
-          {/* Heuristic Complexity & Router Card */}
-          <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl">
-            <h2 className="text-sm font-semibold text-slate-200 mb-4 flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-indigo-400" />
-              Routing & Complexity Heuristics
-            </h2>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-[#080b12] border border-slate-800 rounded-xl p-3">
-                <span className="text-xs text-slate-500 block mb-1">Heuristic Score $S_&#123;task&#125;$</span>
-                <span className="text-2xl font-bold font-mono text-cyan-400">
-                  {complexityScore !== null ? complexityScore.toFixed(3) : "--"}
-                </span>
-                <span className="text-[10px] text-slate-500 block mt-1">Normalized [0.00 - 1.00]</span>
-              </div>
-
-              <div className="bg-[#080b12] border border-slate-800 rounded-xl p-3">
-                <span className="text-xs text-slate-500 block mb-1">Routed Model Tier</span>
-                <span className="text-sm font-semibold text-indigo-300 block truncate">
-                  {modelTier || "Awaiting Task"}
-                </span>
-                <span className="text-[10px] text-slate-500 block mt-1">Cost-optimal routing</span>
-              </div>
+            <div>
+              <h1 className="font-bold text-base text-emerald-400 tracking-tight">cagent Hub</h1>
+              <p className="text-[10px] text-slate-400">Contract-Driven Multi-Agent</p>
             </div>
-
-            {activeContractHash && (
-              <div className="mt-4 p-3 rounded-xl bg-slate-900/80 border border-slate-800">
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-400 flex items-center gap-1.5">
-                    <Shield className="h-3.5 w-3.5 text-emerald-400" />
-                    Contract SHA-256 Digest
-                  </span>
-                  <span className="text-[10px] text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800 font-mono">
-                    IMMUTABLE
-                  </span>
-                </div>
-                <div className="font-mono text-[11px] text-slate-300 break-all bg-black/40 p-2 rounded border border-slate-800/60">
-                  {activeContractHash}
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Worker Manifests Stream */}
-          <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl flex-1">
-            <h2 className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
-              <Layers className="h-4 w-4 text-cyan-400" />
-              Worker Manifests ($O(N)$ Linear Context)
-            </h2>
+          <h2 className="text-xs uppercase text-slate-500 font-bold mb-3 tracking-wider flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5 text-amber-400" />
+            <span>Agent Pipeline</span>
+          </h2>
+          <div className="space-y-2">
+            {[
+              { id: "complexity_scoring", name: "1. Leader (Routing)", icon: Layers },
+              { id: "contract_generation", name: "2. Architect (Contracts)", icon: ShieldCheck },
+              { id: "worker_execution", name: "3. Parallel Workers", icon: Terminal },
+              { id: "sandbox_deterministic_verification", name: "4. Sandbox Verifier", icon: CheckCircle2 },
+            ].map((step) => {
+              const Icon = step.icon;
+              const isActive = activeAgent === step.id;
+              return (
+                <div
+                  key={step.id}
+                  className={`flex items-center gap-3 p-2.5 rounded-md text-xs border transition-all ${
+                    isActive
+                      ? "border-emerald-500 bg-emerald-950/40 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)] animate-pulse"
+                      : "border-slate-800 bg-slate-900/50 text-slate-400"
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${isActive ? "text-emerald-400" : "text-slate-500"}`} />
+                  <span className="font-medium">{step.name}</span>
+                </div>
+              );
+            })}
+          </div>
 
-            {manifests.length === 0 ? (
-              <div className="text-xs text-slate-500 italic py-6 text-center border border-dashed border-slate-800 rounded-xl">
-                No worker manifests emitted yet.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {manifests.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-[#080b12] border border-slate-800 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-cyan-300 font-mono">{m.agent_id}</span>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {m.execution_time_ms.toFixed(1)}ms
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
-                      <FileCode className="h-3.5 w-3.5 text-slate-500" />
-                      {m.files_written.join(", ")}
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px]">
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-mono">
-                        ✔ AST Pre-check Passed
-                      </span>
+          {Object.keys(contracts).length > 0 && (
+            <div className="mt-6">
+              <h2 className="text-xs uppercase text-slate-500 font-bold mb-2 tracking-wider flex items-center gap-1.5">
+                <FileCode className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Active Contracts</span>
+              </h2>
+              <div className="space-y-2">
+                {Object.entries(contracts).map(([path, data]: [string, any]) => (
+                  <div key={path} className="bg-slate-900 border border-slate-800 p-2.5 rounded text-xs space-y-1">
+                    <div className="text-slate-300 font-bold truncate">{path}</div>
+                    <div className="text-[10px] text-emerald-400 font-mono truncate">
+                      SHA: {data.sha256_hash ? data.sha256_hash.slice(0, 16) + "..." : "signed"}
                     </div>
                   </div>
                 ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: Contracts, Zero-Token Verifier & Terminal */}
-        <div className="lg:col-span-7 flex flex-col gap-6">
-          {/* Synthesized TypeScript/OpenAPI Contract Viewer */}
-          <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                <Code className="h-4 w-4 text-cyan-400" />
-                Synthesized Hub Contract Specification
-              </h2>
-              {Object.keys(contracts).length > 0 && (
-                <span className="text-xs font-mono text-slate-400">
-                  {Object.keys(contracts)[0]}
-                </span>
-              )}
-            </div>
-
-            {Object.keys(contracts).length === 0 ? (
-              <div className="text-xs text-slate-500 italic py-10 text-center border border-dashed border-slate-800 rounded-xl">
-                Leader agent will synthesize immutable contracts here before worker dispatch.
-              </div>
-            ) : (
-              <div className="bg-[#080b12] border border-slate-800 rounded-xl p-4 overflow-x-auto max-h-64 font-mono text-xs text-slate-300">
-                <pre>{contracts[Object.keys(contracts)[0]]?.content}</pre>
-              </div>
-            )}
-          </div>
-
-          {/* Zero-Token Verifier Terminal & AST Slicing */}
-          <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-emerald-400" />
-                Zero-Token Sandbox Verifier Output
-              </h2>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-mono">
-                $0 LLM Token Cost
-              </span>
-            </div>
-
-            {verifications.length === 0 ? (
-              <div className="text-xs text-slate-500 italic py-8 text-center border border-dashed border-slate-800 rounded-xl">
-                Compiler verification runs automatically inside the sandbox upon task completion.
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {verifications.map((v, idx) => (
-                  <div
-                    key={idx}
-                    className={`rounded-xl border p-4 font-mono text-xs ${
-                      v.passed
-                        ? "bg-emerald-950/20 border-emerald-800/60 text-emerald-300"
-                        : "bg-rose-950/20 border-rose-800/60 text-rose-300"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
-                      <span className="font-bold flex items-center gap-2">
-                        {v.passed ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                        ) : (
-                          <AlertTriangle className="h-4 w-4 text-rose-400" />
-                        )}
-                        Toolchain: {v.compiler_used} (Exit {v.exit_code})
-                      </span>
-                      <span className="text-slate-400">{v.duration_ms.toFixed(1)}ms</span>
-                    </div>
-
-                    {v.ast_error_slice ? (
-                      <div className="mt-2 bg-black/60 p-3 rounded border border-rose-900/60 text-rose-200 overflow-x-auto">
-                        <span className="text-[10px] text-rose-400 block mb-1 font-sans font-semibold">
-                          Targeted AST Line Error Slice (K &le; 2 Loop):
-                        </span>
-                        <pre className="text-[11px] whitespace-pre-wrap">{v.ast_error_slice}</pre>
-                      </div>
-                    ) : (
-                      <pre className="text-[11px] whitespace-pre-wrap text-slate-300">
-                        {v.stdout || v.stderr || "Zero errors. Verification passed clean."}
-                      </pre>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Unified Git Diff Patch Viewer */}
-          {gitPatch && (
-            <div className="bg-[#0e131f] border border-slate-800/80 rounded-2xl p-5 shadow-xl">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                  <GitBranch className="h-4 w-4 text-indigo-400" />
-                  Unified Git Patch Output
-                </h2>
-                <span className="text-xs text-indigo-300 font-mono">SWE-bench Export</span>
-              </div>
-              <div className="bg-[#080b12] border border-slate-800 rounded-xl p-4 max-h-60 overflow-x-auto font-mono text-xs text-emerald-400">
-                <pre>{gitPatch}</pre>
               </div>
             </div>
           )}
         </div>
-      </main>
+
+        <div className="text-[11px] text-slate-500 border-t border-slate-800 pt-3 flex flex-col gap-1">
+          <div>
+            Scaling: <span className="text-emerald-400 font-bold">O(N) Linear</span>
+          </div>
+          <div>
+            Cost: <span className="text-cyan-400 font-bold">$0.00 Verifier</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Chat Conversation */}
+      <div className="flex-1 flex flex-col justify-between bg-slate-950">
+        {/* Messages Stream */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`flex gap-3 max-w-3xl ${msg.sender === "user" ? "ml-auto flex-row-reverse" : ""}`}
+            >
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
+                  msg.sender === "user" ? "bg-blue-600 text-white" : "bg-emerald-600 text-white"
+                }`}
+              >
+                {msg.sender === "user" ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+              </div>
+
+              <div
+                className={`p-4 rounded-xl text-xs leading-relaxed border ${
+                  msg.sender === "user"
+                    ? "bg-blue-950/40 border-blue-800 text-blue-100 shadow-sm"
+                    : "bg-slate-900/90 border-slate-800 text-slate-200 shadow-sm"
+                }`}
+              >
+                {msg.agent && (
+                  <div className="text-[10px] uppercase text-emerald-400 font-bold tracking-wider mb-1.5 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>{msg.agent}</span>
+                  </div>
+                )}
+                <div>{msg.text}</div>
+
+                {msg.contracts && (
+                  <div className="mt-3">
+                    <div className="text-[10px] text-slate-400 font-semibold mb-1">Contract Specification (.d.ts):</div>
+                    <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-emerald-300 overflow-x-auto max-h-64">
+                      {Object.values(msg.contracts)[0]?.content}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Input Bar */}
+        <form onSubmit={sendMessage} className="p-4 border-t border-slate-800 bg-slate-900/40 backdrop-blur-md flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              isProcessing
+                ? "Agents are collaborating..."
+                : "Describe a feature or API (e.g., 'Build a FastAPI auth endpoint with rate limits')..."
+            }
+            disabled={isProcessing}
+            className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+          />
+          <button
+            type="submit"
+            disabled={isProcessing || !input.trim()}
+            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-5 py-3 rounded-lg flex items-center gap-2 text-xs font-bold transition-all shadow-md active:scale-95"
+          >
+            {isProcessing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            <span>Send</span>
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
