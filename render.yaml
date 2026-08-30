@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: cagent-backend
+    runtime: python
+    buildCommand: "pip install -e '.[enterprise]'"
+    startCommand: "python -c \"import sys; sys.path.insert(0, 'src'); from cagent.main import start_server; start_server(host='0.0.0.0', port=10000)\""
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: PYTHON_VERSION
+        value: 3.10.0
+      - key: CAGENT_CORS_ORIGINS
+        value: "*"
