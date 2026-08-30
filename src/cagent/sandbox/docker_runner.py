@@ -17,7 +17,7 @@ class DockerSandboxManager(AbstractSandboxRunner):
 
     def __init__(
         self,
-        workspace_path: str,
+        workspace_path: str = "./workspace",
         image_name: str = "node:20-slim",
         memory_limit: str = "2g",
         cpu_quota: int = 200000,
