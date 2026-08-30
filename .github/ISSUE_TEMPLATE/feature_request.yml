@@ -1,0 +1,39 @@
+name: Feature Request
+description: Suggest an idea or architectural improvement for MultiAgents
+title: "[FEATURE]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing an enhancement to the contract-driven architecture!
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: Is your feature request related to a problem or scaling bottleneck?
+      placeholder: "A clear and concise description of what the limitation is."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution / Contract Specification
+      description: Describe your proposed architectural change, contract evolution, or node modification.
+      placeholder: "How the Hub-and-Spoke coordination or zero-token verifier should change."
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Target Architectural Layer
+      description: Which sub-system does this primarily touch?
+      options:
+        - Contract Synthesizer & SHA-256 Digest
+        - Worker Agent & Manifest Engine
+        - Zero-Token Sandbox / Docker / E2B
+        - SWE-bench Adapter / Benchmarks
+        - Telemetry Server & Dashboard
+        - CLI & Developer Experience
+    validations:
+      required: true

@@ -1,0 +1,45 @@
+name: Bug Report
+description: Create a report to help us fix a bug in MultiAgents (contract-agent)
+title: "[BUG]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please ensure you have tested with the latest version.
+  - type: input
+    id: version
+    attributes:
+      label: contract-agent Version
+      description: What version of contract-agent are you running? (e.g., `cagent --version`)
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: sandbox
+    attributes:
+      label: Sandbox Execution Backend
+      description: Which sandbox environment reproduced the issue?
+      options:
+        - Docker (Local)
+        - E2B (Cloud Code Interpreter)
+        - Local Subprocess
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal code snippet or CLI command to reproduce.
+      placeholder: |
+        1. Run `cagent build "Implement payment webhook"`
+        2. Observer error during verification node...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Log Output or AST Error Slice
+      description: Please copy and paste any relevant logs, terminal output, or contract digests.
+      render: shell
