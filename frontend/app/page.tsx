@@ -636,8 +636,11 @@ export default function MissionControlDashboard() {
   const [workspaceAbsPath, setWorkspaceAbsPath] = useState<string>("");
   const [isEditingWorkspacePath, setIsEditingWorkspacePath] = useState<boolean>(false);
   const [copiedPath, setCopiedPath] = useState<boolean>(false);
+  const [isLoadingFiles, setIsLoadingFiles] = useState<boolean>(false);
+  const [loadSuccess, setLoadSuccess] = useState<boolean>(false);
 
   const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
+
 
   const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
   const [providerFilter, setProviderFilter] = useState<string>("all");
@@ -853,25 +856,35 @@ export default function MissionControlDashboard() {
     return new Date().toLocaleTimeString("en-US", { hour12: false });
   };
 
-  const fetchWorkspaceFiles = async (customWs?: string) => {
+  const fetchWorkspaceFiles = async (customWs?: any) => {
+    setIsLoadingFiles(true);
     try {
-      const ws = customWs || workspacePath;
+      const ws = typeof customWs === "string" && customWs.trim() ? customWs.trim() : workspacePath;
       const res = await fetch(
         `http://localhost:8000/api/workspace/files?workspace_path=${encodeURIComponent(ws)}&thread_id=cagent_session_live`
       );
       const data = await res.json();
-      if (data.files && data.files.length > 0) {
+      if (data.files && Array.isArray(data.files)) {
         setFiles(data.files);
-        if (data.absolute_path) setWorkspaceAbsPath(data.absolute_path);
+        if (data.files.length > 0) {
+          const defaultFile = data.files[0].path;
+          setSelectedFilePath(defaultFile);
+          fetchFileContent(defaultFile, ws);
+        }
       }
+      if (data.absolute_path) setWorkspaceAbsPath(data.absolute_path);
+      setLoadSuccess(true);
+      setTimeout(() => setLoadSuccess(false), 2000);
     } catch (e) {
-      console.warn("Using local workspace buffer");
+      console.warn("Using local workspace buffer:", e);
+    } finally {
+      setIsLoadingFiles(false);
     }
   };
 
-  const fetchFileContent = async (filePath: string, customWs?: string) => {
+  const fetchFileContent = async (filePath: string, customWs?: any) => {
     try {
-      const ws = customWs || workspacePath;
+      const ws = typeof customWs === "string" && customWs.trim() ? customWs.trim() : workspacePath;
       const res = await fetch(
         `http://localhost:8000/api/workspace/file?path=${encodeURIComponent(filePath)}&workspace_path=${encodeURIComponent(ws)}&thread_id=cagent_session_live`
       );
@@ -879,9 +892,10 @@ export default function MissionControlDashboard() {
       setEditorContent(data.content || "");
       if (data.absolute_path) setWorkspaceAbsPath(data.absolute_path);
     } catch (e) {
-      console.warn("Could not fetch file content");
+      console.warn("Could not fetch file content:", e);
     }
   };
+
 
   const handleSaveFile = async () => {
     if (!selectedFilePath) return;
@@ -1819,20 +1833,37 @@ export default function MissionControlDashboard() {
                       type="text"
                       value={workspacePath}
                       onChange={(e) => setWorkspacePath(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          fetchWorkspaceFiles(workspacePath);
+                        }
+                      }}
                       placeholder="./workspace"
-                      className={`flex-1 px-2 py-1 rounded text-[11px] font-mono border focus:outline-none ${
-                        isDark ? "bg-[#121212] border-[#333333] text-emerald-300" : "bg-[#FAF8F5] border-[#E8E2D8] text-[#C86446]"
+                      className={`flex-1 px-2 py-1.5 rounded text-[11px] font-mono border focus:outline-none transition-all ${
+                        isDark ? "bg-[#121212] border-[#333333] text-emerald-300 focus:border-emerald-500" : "bg-[#FAF8F5] border-[#E8E2D8] text-[#C86446] focus:border-[#C86446]"
                       }`}
                     />
                     <button
+                      type="button"
                       onClick={() => fetchWorkspaceFiles(workspacePath)}
-                      className={`px-2 py-1 rounded text-[10px] font-bold ${
-                        isDark ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950" : "bg-[#C86446] hover:bg-[#b55539] text-white"
-                      }`}
+                      disabled={isLoadingFiles}
+                      className={`px-2.5 py-1.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm ${
+                        loadSuccess
+                          ? "bg-emerald-500 text-slate-950"
+                          : isDark
+                          ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950"
+                          : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                      } disabled:opacity-50`}
                     >
-                      Load
+                      {isLoadingFiles ? (
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                      ) : loadSuccess ? (
+                        <Check className="w-3 h-3" />
+                      ) : null}
+                      <span>{loadSuccess ? "Loaded" : "Load"}</span>
                     </button>
                   </div>
+
 
                   {/* Preset Buttons */}
                   <div className="flex items-center gap-1 pt-1">
