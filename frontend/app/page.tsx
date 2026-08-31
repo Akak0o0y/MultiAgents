@@ -52,7 +52,10 @@ interface Message {
   agent?: string;
   contracts?: Record<string, any>;
   timestamp: string;
+  isBuildOffer?: boolean;
+  productPrompt?: string;
 }
+
 
 interface WorkspaceFile {
   path: string;
@@ -926,12 +929,16 @@ export default function MissionControlDashboard() {
 
 
 
-  // Execution Dispatch
-  const runPipeline = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || isProcessing) return;
+  // Execution Dispatch (Conversational Discovery vs Autonomous Fleet Build)
+  const runPipeline = async (
+    e?: React.FormEvent,
+    overrideText?: string,
+    mode: "auto" | "chat" | "build" = "auto"
+  ) => {
+    if (e) e.preventDefault();
+    const userText = overrideText || input;
+    if (!userText.trim() || isProcessing) return;
 
-    const userText = input;
     setMessages((prev) => [
       ...prev,
       {
@@ -941,14 +948,16 @@ export default function MissionControlDashboard() {
         timestamp: getClientTime(),
       },
     ]);
-    setInput("");
+    if (!overrideText) setInput("");
     setIsProcessing(true);
 
-    setAgents((prev) => prev.map((a, i) => ({ ...a, status: i === 0 ? "active" : "idle" })));
-    setTerminalLogs((prev) => [
-      ...prev,
-      `[Pipeline Start] Dispatching task with ${agents.length} active agent personas...`,
-    ]);
+    if (mode === "build") {
+      setAgents((prev) => prev.map((a, i) => ({ ...a, status: i === 0 ? "active" : "idle" })));
+      setTerminalLogs((prev) => [
+        ...prev,
+        `[Pipeline Start] Dispatching task with ${agents.length} active agent personas...`,
+      ]);
+    }
 
     try {
       const res = await fetch("http://localhost:8000/api/chat", {
@@ -960,12 +969,16 @@ export default function MissionControlDashboard() {
           api_keys: apiKeys,
           agent_fleet: agents,
           prefer_cloud_sandbox: Boolean(apiKeys.E2B_API_KEY),
+          mode: mode,
         }),
       });
 
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();
-      if (!reader) return;
+      if (!reader) {
+        setIsProcessing(false);
+        return;
+      }
 
       const processedStages = new Set<string>();
 
@@ -986,7 +999,21 @@ export default function MissionControlDashboard() {
               if (parsed.agent) {
                 const agentKey = String(parsed.agent).toLowerCase();
 
-                if ((agentKey.includes("complexity") || agentKey.includes("scoring")) && !processedStages.has("plan")) {
+                if (agentKey.includes("product_consultant")) {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString() + "_consult",
+                      sender: "leader",
+                      agent: "Product Discovery & Architecture Consultant",
+                      text: parsed.data?.text || "Consultation ready.",
+                      isBuildOffer: Boolean(parsed.data?.is_build_intent || !parsed.data?.text?.includes("Complete")),
+                      productPrompt: parsed.data?.product_prompt || userText,
+                      timestamp: getClientTime(),
+                    },
+                  ]);
+                  setAgents((prev) => prev.map((a) => ({ ...a, status: "idle" })));
+                } else if ((agentKey.includes("complexity") || agentKey.includes("scoring")) && !processedStages.has("plan")) {
                   processedStages.add("plan");
                   const score = parsed.data?.complexity_score ?? 0.35;
                   const tier = parsed.data?.model_tier ?? "Tier 2 (General Engineering)";
@@ -1074,11 +1101,9 @@ export default function MissionControlDashboard() {
                 }
               }
             } catch (err) {}
-
           }
         }
       }
-
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -1093,6 +1118,7 @@ export default function MissionControlDashboard() {
       setIsProcessing(false);
     }
   };
+
 
   if (!mounted) {
     return (
@@ -1326,7 +1352,24 @@ export default function MissionControlDashboard() {
                           </span>
                         </div>
 
-                        <div>{msg.text}</div>
+                        <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
+
+                        {msg.isBuildOffer && (
+                          <div className="mt-3 pt-2.5 border-t border-inherit flex items-center gap-2">
+                            <button
+                              onClick={() => runPipeline(undefined, msg.productPrompt || input || "build service complying with blueprint", "build")}
+                              disabled={isProcessing}
+                              className={`px-3.5 py-2 rounded-xl font-mono text-[11px] font-bold flex items-center gap-1.5 shadow-md transition-all ${
+                                isDark
+                                  ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-emerald-600/20"
+                                  : "bg-[#C86446] hover:bg-[#b55539] text-white shadow-[#C86446]/20"
+                              } disabled:opacity-50`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>🚀 Launch Autonomous Fleet Build</span>
+                            </button>
+                          </div>
+                        )}
 
                         {msg.contracts && (
                           <div
@@ -1349,14 +1392,38 @@ export default function MissionControlDashboard() {
                   <div ref={messagesEndRef} />
                 </div>
 
-                {/* Input Bar */}
+                {/* Input Bar with Quick Action Chips */}
                 <div
-                  className={`p-4 border-t backdrop-blur-md ${
+                  className={`p-4 border-t backdrop-blur-md space-y-2.5 ${
                     isDark ? "border-[#333333] bg-[#1e1e1e]/60" : "border-[#E8E2D8] bg-white/70"
                   }`}
                 >
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 text-[11px] font-mono">
+                    <span className="opacity-60 text-[10px]">Quick Prompts:</span>
+                    {[
+                      { label: "👋 Consult & Plan", text: "Hey! I'd like to plan a new software product." },
+                      { label: "🔐 JWT Auth Microservice", text: "Design a secure JWT authentication service with rate limiting." },
+                      { label: "💳 Stripe Webhook Engine", text: "Plan a payment webhook processor with idempotency keys." },
+                      { label: "🚀 Direct Build", text: "Build a high-performance REST API with TypeScript contracts and Pytest tests.", mode: "build" },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => runPipeline(undefined, chip.text, (chip as any).mode || "auto")}
+                        disabled={isProcessing}
+                        className={`px-2.5 py-1 rounded-lg border whitespace-nowrap transition-all ${
+                          isDark
+                            ? "bg-[#252526] hover:bg-[#333333] border-[#333333] text-slate-300 hover:text-emerald-400"
+                            : "bg-white hover:bg-[#F4EFE6] border-[#E8E2D8] text-slate-700 hover:text-[#C86446]"
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <form
-                    onSubmit={runPipeline}
+                    onSubmit={(e) => runPipeline(e, undefined, "auto")}
                     className={`flex items-center rounded-2xl p-1.5 border shadow-xl transition-all ${
                       isDark
                         ? "bg-[#252526] border-[#333333] focus-within:border-emerald-500/60"
@@ -1369,8 +1436,8 @@ export default function MissionControlDashboard() {
                       onChange={(e) => setInput(e.target.value)}
                       placeholder={
                         isProcessing
-                          ? "Agents executing sandbox verification..."
-                          : "Describe a task (e.g. 'Build a JWT auth service with rate limiting and tests')..."
+                          ? "Agents executing in sandbox..."
+                          : "Chat with the Product Consultant, or describe what you want to build..."
                       }
                       disabled={isProcessing}
                       className="flex-1 bg-transparent px-4 py-2.5 text-xs focus:outline-none"
@@ -1385,11 +1452,12 @@ export default function MissionControlDashboard() {
                       } disabled:opacity-40`}
                     >
                       {isProcessing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                      <span>{isProcessing ? "Synthesizing..." : "Dispatch"}</span>
+                      <span>{isProcessing ? "Synthesizing..." : "Send"}</span>
                     </button>
                   </form>
                 </div>
               </div>
+
 
               {/* RIGHT PANEL: TOPOLOGY WITH CONNECTING LASER BEAMS */}
               <div

@@ -564,3 +564,69 @@ def finalize_node(state: ProjectState) -> Dict[str, Any]:
         "git_patch": patch,
         "status": "completed",
     }
+
+
+def consult_product_manager(prompt: str, model_id: Optional[str] = None) -> Dict[str, Any]:
+    """Conversational Product Discovery Agent.
+    Interacts with the user, gathers product requirements, refines technical specifications,
+    and determines if the user is ready to dispatch the autonomous multi-agent fleet.
+    """
+    model = model_id or os.getenv("CAGENT_LEADER_MODEL", "gemini/gemini-1.5-flash")
+    system_prompt = (
+        "You are the Lead Product Discovery & Technical Architect for MultiAgents Studio. "
+        "Your mission is to converse with the user, understand their product vision, ask clarifying questions, "
+        "recommend optimal tech stacks, outline features, and prepare clean specifications before dispatching autonomous coding agents.\n\n"
+        "Guidelines:\n"
+        "1. If the user greets or asks a casual question (e.g., 'hey', 'hello', 'what can you do?'), greet them warmly, "
+        "introduce yourself as the Product Discovery Consultant, explain that you help plan and scope software before the agent fleet builds it, and ask what they want to create.\n"
+        "2. If the user describes a product or feature idea, analyze it and provide:\n"
+        "   - 🎯 Product Scope & Summary\n"
+        "   - 🛠️ Recommended Tech Stack & Architecture\n"
+        "   - 🔌 Proposed API Endpoints / Schemas\n"
+        "   - 💡 1-2 Clarifying Questions or Enhancement Suggestions\n"
+        "3. Keep formatting clean and modern with markdown bullet points.\n"
+        "4. Conclude with a clear call-to-action: 'Ready to build? Type \"Build it\" or click Launch Build below to dispatch the autonomous multi-agent fleet!'"
+    )
+
+    llm_response = call_agent_llm(model, system_prompt, prompt)
+
+    if (
+        llm_response.startswith("# [OpenCode/LLM Synthesis Fallback]")
+        or llm_response.startswith("# [Offline Fallback]")
+        or not llm_response.strip()
+    ):
+
+        cleaned = prompt.strip().lower()
+        if cleaned in ["hey", "hi", "hello", "hola", "yo", "hey there", "greetings"]:
+            llm_response = (
+                "👋 **Hello! I'm your Product Discovery & Architecture Consultant.**\n\n"
+                "I help you refine your product vision, define schemas, and map out technical requirements before our autonomous multi-agent fleet generates the code and runs compiler verifications.\n\n"
+                "💡 **What kind of product or service would you like to build today?**\n"
+                "- *E.g.: 'A secure JWT authentication microservice with Redis rate-limiting'* \n"
+                "- *E.g.: 'An AI-powered Stripe subscription billing engine with webhook handlers'*\n"
+                "- *E.g.: 'A real-time collaborative task manager with WebSocket sync'*"
+            )
+        else:
+            llm_response = (
+                f"📋 **Product Blueprint: {prompt}**\n\n"
+                "I've analyzed your requirements and scoped out the following architecture:\n\n"
+                "**1. Core Features & Scope:**\n"
+                f"- Implementation of core service logic targeting: *{prompt}*\n"
+                "- REST API endpoints with typed payload validation\n"
+                "- Error handling, contract enforcement, and telemetry\n\n"
+                "**2. Recommended Tech Stack:**\n"
+                "- **Language:** Python 3.11 / TypeScript\n"
+                "- **Framework:** FastAPI with Pydantic v2 schemas\n"
+                "- **Verification:** Pytest test suite with 100% contract compliance\n\n"
+                "🚀 *Ready to build this product? Click **'Launch Fleet Build'** or say 'Build it' to dispatch the autonomous agents!*"
+            )
+
+    build_triggers = ["build", "generate", "code it", "implement", "start build", "create code", "synthesize", "launch build", "build it", "yes build"]
+    is_build_intent = any(trigger in prompt.lower() for trigger in build_triggers) and len(prompt.split()) > 1
+
+    return {
+        "text": llm_response,
+        "is_build_intent": is_build_intent,
+        "product_prompt": prompt,
+    }
+
