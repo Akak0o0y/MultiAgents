@@ -684,13 +684,103 @@ MODEL_PRICING_CATALOG = [
 ]
 
 
+class LiveModelsRequest(BaseModel):
+    api_keys: Dict[str, str] = Field(default_factory=dict)
+    provider_filter: Optional[str] = None
+
+
 @app.get("/api/models/catalog")
 async def get_models_catalog(provider: Optional[str] = None) -> Dict[str, Any]:
-    """Retrieve full catalog of available models with real-time cost, free badges, and context windows."""
+    """Retrieve curated baseline catalog of available models with real-time cost, free badges, and context windows."""
     models = MODEL_PRICING_CATALOG
     if provider:
         models = [m for m in models if m["provider"].lower() == provider.lower()]
     return {"status": "ok", "total": len(models), "models": models}
+
+
+@app.post("/api/models/live")
+async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
+    """Dynamically query model endpoints (OpenRouter, OpenCode Cloud & Local, OpenAI) for live model lists, pricing, and context limits."""
+    results: List[Dict[str, Any]] = []
+
+    # 1. Fetch live OpenRouter models (over 200+ models with exact pricing)
+    openrouter_key = payload.api_keys.get("OPENROUTER_API_KEY") or os.getenv("OPENROUTER_API_KEY")
+    try:
+        import httpx
+        headers = {}
+        if openrouter_key:
+            headers["Authorization"] = f"Bearer {openrouter_key}"
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get("https://openrouter.ai/api/v1/models", headers=headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                for m in data.get("data", []):
+                    pricing = m.get("pricing", {})
+                    prompt_cost = float(pricing.get("prompt", 0.0)) * 1_000_000
+                    completion_cost = float(pricing.get("completion", 0.0)) * 1_000_000
+                    is_free = (prompt_cost == 0.0 and completion_cost == 0.0) or ":free" in m.get("id", "")
+                    ctx = m.get("context_length", 128000)
+                    ctx_str = f"{ctx // 1000}K" if ctx else "128K"
+                    badge = "100% FREE ($0.00)" if is_free else f"${prompt_cost:.2f} in / ${completion_cost:.2f} out"
+
+                    results.append({
+                        "id": f"openrouter/{m['id']}",
+                        "name": f"OpenRouter: {m.get('name') or m['id']}",
+                        "provider": "OpenRouter",
+                        "is_free": is_free,
+                        "input_cost_per_1m": round(prompt_cost, 4),
+                        "output_cost_per_1m": round(completion_cost, 4),
+                        "context_window": ctx_str,
+                        "badge": badge,
+                        "description": m.get("description", "OpenRouter multi-provider model."),
+                    })
+    except Exception:
+        pass
+
+    # 2. Fetch live OpenCode models (Cloud or Local server)
+    opencode_endpoint = payload.api_keys.get("OPENCODE_API_ENDPOINT") or os.getenv("OPENCODE_API_ENDPOINT", "http://localhost:4096/v1")
+    opencode_key = payload.api_keys.get("OPENCODE_API_KEY") or os.getenv("OPENCODE_API_KEY")
+    try:
+        import httpx
+        headers = {}
+        if opencode_key:
+            headers["Authorization"] = f"Bearer {opencode_key}"
+        base_url = opencode_endpoint.rstrip("/")
+        models_url = f"{base_url}/models" if base_url.endswith("/v1") else f"{base_url}/v1/models"
+
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get(models_url, headers=headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_list = data.get("data", []) if isinstance(data, dict) else data
+                for m in raw_list:
+                    model_id = m.get("id") or m.get("name") if isinstance(m, dict) else str(m)
+                    is_cloud = "api.opencode" in opencode_endpoint or "cloud" in opencode_endpoint
+                    results.append({
+                        "id": f"opencode/{model_id}",
+                        "name": f"OpenCode: {model_id}",
+                        "provider": "OpenCode Cloud" if is_cloud else "OpenCode Server",
+                        "is_free": not is_cloud,
+                        "input_cost_per_1m": 0.0 if not is_cloud else 0.50,
+                        "output_cost_per_1m": 0.0 if not is_cloud else 1.50,
+                        "context_window": "128K",
+                        "badge": "100% FREE" if not is_cloud else "Cloud API",
+                        "description": f"Hosted via OpenCode instance ({opencode_endpoint})",
+                    })
+    except Exception:
+        pass
+
+    # 3. Merge baseline catalog if dynamic query returns a partial list
+    existing_ids = {m["id"] for m in results}
+    for default_m in MODEL_PRICING_CATALOG:
+        if default_m["id"] not in existing_ids:
+            results.append(default_m)
+
+    if payload.provider_filter and payload.provider_filter != "all":
+        results = [m for m in results if payload.provider_filter.lower() in m["provider"].lower()]
+
+    return {"status": "ok", "total": len(results), "models": results}
+
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:

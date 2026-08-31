@@ -239,25 +239,83 @@ export default function MissionControlDashboard() {
   });
 
   const [keysSaved, setKeysSaved] = useState(false);
-  const [opencodeTesting, setOpencodeTesting] = useState(false);
-  const [opencodeOnline, setOpencodeOnline] = useState<boolean | null>(null);
 
-  const testOpenCodeConnection = async () => {
-    setOpencodeTesting(true);
+  // Dynamic Live Models State
+  interface LiveModel {
+    id: string;
+    name: string;
+    provider: string;
+    is_free: boolean;
+    input_cost_per_1m: number;
+    output_cost_per_1m: number;
+    context_window: string;
+    badge: string;
+    description: string;
+  }
+
+  const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
+  const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
+  const [providerFilter, setProviderFilter] = useState<string>("all");
+  const [modelSearchQuery, setModelSearchQuery] = useState<string>("");
+  const [customModelMode, setCustomModelMode] = useState<Record<number, boolean>>({});
+
+  const syncLiveModels = async () => {
+    setIsSyncingModels(true);
     try {
-      const endpoint = apiKeys.OPENCODE_API_ENDPOINT || "http://localhost:4096";
-      const res = await fetch(`http://127.0.0.1:8000/api/opencode/status?endpoint=${encodeURIComponent(endpoint)}`);
+      const res = await fetch("http://127.0.0.1:8000/api/models/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_keys: apiKeys }),
+      });
       const data = await res.json();
-      setOpencodeOnline(data.online === true);
-    } catch {
-      setOpencodeOnline(false);
+      if (data.models && Array.isArray(data.models)) {
+        setLiveModels(data.models);
+      }
+    } catch (err) {
+      console.error("Failed to sync live models:", err);
     } finally {
-      setOpencodeTesting(false);
+      setIsSyncingModels(false);
     }
   };
 
+  useEffect(() => {
+    syncLiveModels();
+  }, []);
+
+  const resolveModelPricing = (modelId: string) => {
+    const liveFound = liveModels.find((m) => m.id === modelId);
+    if (liveFound) {
+      return {
+        name: liveFound.name,
+        provider: liveFound.provider,
+        isFree: liveFound.is_free,
+        inputCost: `$${liveFound.input_cost_per_1m.toFixed(2)} / 1M`,
+        outputCost: `$${liveFound.output_cost_per_1m.toFixed(2)} / 1M`,
+        context: liveFound.context_window,
+        badge: liveFound.badge,
+      };
+    }
+    if (MODEL_SPECS[modelId]) {
+      return MODEL_SPECS[modelId];
+    }
+    const isFree = modelId.includes(":free") || modelId.includes("opencode") || modelId.includes("local");
+    return {
+      name: modelId,
+      provider: modelId.startsWith("openrouter/")
+        ? "OpenRouter"
+        : modelId.startsWith("opencode/")
+        ? "OpenCode"
+        : "Custom Engine",
+      isFree: isFree,
+      inputCost: isFree ? "$0.00 / 1M" : "Live Rate",
+      outputCost: isFree ? "$0.00 / 1M" : "Live Rate",
+      context: "128K",
+      badge: isFree ? "100% FREE ($0.00)" : "Custom Rate",
+    };
+  };
 
   // Agent Ensemble
+
   const [agentCount, setAgentCount] = useState<number>(3);
   const [agents, setAgents] = useState<AgentDef[]>([
     {
@@ -1123,143 +1181,236 @@ export default function MissionControlDashboard() {
               exit={{ opacity: 0, y: -8 }}
               className="flex-1 p-8 max-w-4xl mx-auto overflow-y-auto w-full space-y-6"
             >
-              <div className="flex items-center justify-between border-b pb-5 border-inherit">
+              {/* FLEET CONFIG HEADER & CONTROLS */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-5 border-inherit">
                 <div>
                   <h2 className="text-lg font-bold flex items-center gap-2">
-                    <Workflow className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
-                    Agent Ensemble Topology
+                    <Users className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Autonomous Multi-Agent Fleet & Model Hub
                   </h2>
-                  <p className="text-xs opacity-75 mt-1">Configure subagent count and per-agent model routing.</p>
+
+                  <p className="text-xs opacity-60 font-mono mt-1">
+                    {liveModels.length > 0
+                      ? `${liveModels.length} dynamic models available across OpenRouter, OpenCode Cloud/Local, and AI providers.`
+                      : "Sync with OpenRouter and providers to load 400+ models with live token pricing."}
+                  </p>
                 </div>
 
-                <div
-                  className={`flex items-center gap-2 p-1.5 rounded-xl border ${
-                    isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
-                  }`}
-                >
-                  <span className="text-xs font-mono px-2 opacity-75">Fleet (N):</span>
-                  {[2, 3, 4, 6].map((num) => (
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={syncLiveModels}
+                    disabled={isSyncingModels}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow-sm ${
+                      isDark
+                        ? "bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 border border-emerald-500/40"
+                        : "bg-[#C86446]/10 text-[#C86446] hover:bg-[#C86446]/20 border border-[#C86446]/30"
+                    }`}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingModels ? "animate-spin" : ""}`} />
+                    <span>{isSyncingModels ? "Syncing..." : `Sync Live Models (${liveModels.length || "400+"})`}</span>
+                  </button>
+
+                  <div className="flex items-center gap-2 bg-inherit border border-inherit rounded-xl p-1">
+                    <span className="text-[11px] font-mono opacity-60 px-2">Size:</span>
+                    {[2, 3, 4, 5].map((num) => (
+                      <button
+                        key={num}
+                        onClick={() => handleAgentCountChange(num)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
+                          agentCount === num
+                            ? isDark
+                              ? "bg-emerald-500 text-slate-950"
+                              : "bg-[#C86446] text-white"
+                            : "opacity-60 hover:opacity-100"
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* MODEL SEARCH & PROVIDER FILTERS */}
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
+                  <input
+                    type="text"
+                    value={modelSearchQuery}
+                    onChange={(e) => setModelSearchQuery(e.target.value)}
+                    placeholder="Search 400+ models (e.g. deepseek, qwen, llama 3.1, claude, free, 405b, r1, flash)..."
+                    className={`w-full pl-10 pr-4 py-2 rounded-xl text-xs font-mono border focus:outline-none transition-all ${
+                      isDark ? "bg-[#181818] border-[#333333] focus:border-emerald-500/50" : "bg-white border-[#E8E2D8] focus:border-[#C86446]/50"
+                    }`}
+                  />
+                  {modelSearchQuery && (
                     <button
-                      key={num}
-                      onClick={() => handleAgentCountChange(num)}
-                      className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-                        agentCount === num
+                      onClick={() => setModelSearchQuery("")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs opacity-50 hover:opacity-100 font-mono"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  {[
+                    { id: "all", label: "All Models" },
+                    { id: "free", label: "🟢 100% Free Tier ($0.00)" },
+                    { id: "openrouter", label: "OpenRouter (300+)" },
+                    { id: "opencode", label: "OpenCode (Cloud & Local)" },
+                    { id: "gemini", label: "Google Gemini" },
+                    { id: "anthropic", label: "Anthropic Claude" },
+                    { id: "openai", label: "OpenAI GPT" },
+                    { id: "huggingface", label: "Hugging Face / Local" },
+                  ].map((filter) => (
+                    <button
+                      key={filter.id}
+                      onClick={() => setProviderFilter(filter.id)}
+                      className={`px-3 py-1 rounded-lg border transition-all ${
+                        providerFilter === filter.id
                           ? isDark
-                            ? "bg-emerald-500 text-slate-950"
-                            : "bg-[#C86446] text-white"
-                          : "opacity-60 hover:opacity-100"
+                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/50 font-bold"
+                            : "bg-[#C86446]/20 text-[#C86446] border-[#C86446]/50 font-bold"
+                          : "border-transparent opacity-60 hover:opacity-100 bg-inherit"
                       }`}
                     >
-                      {num}
+                      {filter.label}
                     </button>
                   ))}
                 </div>
               </div>
 
+              {/* AGENTS GRID */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {agents.map((agent, index) => (
-                  <div
-                    key={agent.id}
-                    className={`rounded-2xl p-5 space-y-4 border shadow-xl ${
-                      isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold ${
-                            isDark ? "bg-emerald-500/10 text-emerald-400" : "bg-[#C86446]/10 text-[#C86446]"
-                          }`}
-                        >
-                          {index + 1}
-                        </div>
-                        <input
-                          type="text"
-                          value={agent.name}
-                          onChange={(e) => updateAgent(index, "name", e.target.value)}
-                          className="bg-transparent text-sm font-bold focus:outline-none border-b border-transparent focus:border-inherit"
-                        />
-                      </div>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded opacity-75 border border-inherit">
-                        Tier {index === 0 ? "3" : index === 1 ? "2" : "1"}
-                      </span>
-                    </div>
+                {agents.map((agent, index) => {
+                  const pricingInfo = resolveModelPricing(agent.model);
+                  const isCustom = customModelMode[index] || false;
 
-                    <div className="space-y-3 font-mono text-xs">
-                      <div>
-                        <label className="text-[11px] opacity-75 block mb-1">Role</label>
-                        <input
-                          type="text"
-                          value={agent.role}
-                          onChange={(e) => updateAgent(index, "role", e.target.value)}
-                          className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
-                            isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
-                          }`}
-                        />
-                      </div>
+                  // Filter live models for selector
+                  const filteredModels = (liveModels.length > 0 ? liveModels : MODEL_PRICING_CATALOG).filter((m) => {
+                    const matchesProvider =
+                      providerFilter === "all"
+                        ? true
+                        : providerFilter === "free"
+                        ? m.is_free
+                        : m.provider.toLowerCase().includes(providerFilter.toLowerCase()) || m.id.toLowerCase().includes(providerFilter.toLowerCase());
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[11px] opacity-75 block mb-1">Model Engine</label>
-                          <select
-                            value={agent.model}
-                            onChange={(e) => {
-                              const newModel = e.target.value;
-                              updateAgent(index, "model", newModel);
-                              if (MODEL_SPECS[newModel]) {
-                                updateAgent(index, "provider", MODEL_SPECS[newModel].provider);
-                              }
-                            }}
-                            className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
-                              isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
+                    const matchesSearch =
+                      !modelSearchQuery ||
+                      m.name.toLowerCase().includes(modelSearchQuery.toLowerCase()) ||
+                      m.id.toLowerCase().includes(modelSearchQuery.toLowerCase()) ||
+                      m.provider.toLowerCase().includes(modelSearchQuery.toLowerCase());
+
+                    return matchesProvider && matchesSearch;
+                  });
+
+                  return (
+                    <div
+                      key={agent.id}
+                      className={`rounded-2xl p-5 space-y-4 border shadow-xl ${
+                        isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold ${
+                              isDark ? "bg-emerald-500/10 text-emerald-400" : "bg-[#C86446]/10 text-[#C86446]"
                             }`}
                           >
-                            <optgroup label="OpenCode API Models (Local / Cloud Engine)">
-                              <option value="opencode/deepseek-coder">OpenCode: DeepSeek Coder V2.5 [FREE $0.00]</option>
-                              <option value="opencode/qwen-2.5-coder-32b">OpenCode: Qwen 2.5 Coder 32B [FREE $0.00]</option>
-                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
-                              <option value="opencode/build-agent">OpenCode: Autonomous Build Agent [FREE $0.00]</option>
-                              <option value="opencode-headless">OpenCode: Headless Core [FREE $0.00]</option>
-                            </optgroup>
-
-                            <optgroup label="OpenRouter (200+ Multi-Model Router)">
-                              <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder [$0.14 in / $0.28 out]</option>
-                              <option value="openrouter/qwen/qwen-2.5-coder-32b-instruct">OpenRouter: Qwen 2.5 Coder [$0.07 in / $0.14 out]</option>
-                              <option value="openrouter/meta-llama/llama-3.1-70b-instruct">OpenRouter: Llama 3.1 70B [$0.35 in / $0.40 out]</option>
-                              <option value="openrouter/meta-llama/llama-3.1-405b-instruct">OpenRouter: Llama 3.1 405B [$2.00 in / $2.00 out]</option>
-                              <option value="openrouter/anthropic/claude-3.5-sonnet">OpenRouter: Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
-                            </optgroup>
-
-                            <optgroup label="Hugging Face & Local Models">
-                              <option value="huggingface/Qwen/Qwen2.5-Coder-7B-Instruct">HuggingFace: Qwen 2.5 Coder 7B [FREE $0.00 Local]</option>
-                              <option value="huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct">HuggingFace: Llama 3.1 8B [FREE $0.00 Local]</option>
-                              <option value="huggingface/mistralai/Mistral-7B-Instruct-v0.3">HuggingFace: Mistral 7B [FREE $0.00 Local]</option>
-                            </optgroup>
-
-                            <optgroup label="Direct Commercial Providers">
-                              <option value="gemini-1.5-flash">Direct: Google Gemini 1.5 Flash [FREE Tier / $0.075 in]</option>
-                              <option value="claude-3-5-sonnet">Direct: Anthropic Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
-                              <option value="gpt-4o">Direct: OpenAI GPT-4o [$2.50 in / $10.00 out]</option>
-                            </optgroup>
-                          </select>
-
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] opacity-75 block mb-1">Provider Engine</label>
+                            {index + 1}
+                          </div>
                           <input
                             type="text"
-                            value={agent.provider}
-                            onChange={(e) => updateAgent(index, "provider", e.target.value)}
+                            value={agent.name}
+                            onChange={(e) => updateAgent(index, "name", e.target.value)}
+                            className="bg-transparent text-sm font-bold focus:outline-none border-b border-transparent focus:border-inherit"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() =>
+                              setCustomModelMode((prev) => ({ ...prev, [index]: !prev[index] }))
+                            }
+                            className="text-[10px] font-mono px-2 py-0.5 rounded border border-inherit opacity-75 hover:opacity-100 hover:border-emerald-500/50"
+                          >
+                            {isCustom ? "⚡ Catalog" : "✏️ Custom ID"}
+                          </button>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded opacity-75 border border-inherit">
+                            Tier {index === 0 ? "3" : index === 1 ? "2" : "1"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3 font-mono text-xs">
+                        <div>
+                          <label className="text-[11px] opacity-75 block mb-1">Role & Responsibility</label>
+                          <input
+                            type="text"
+                            value={agent.role}
+                            onChange={(e) => updateAgent(index, "role", e.target.value)}
                             className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
                               isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
                             }`}
                           />
                         </div>
-                      </div>
 
-                      {/* Live Cost & Context HUD Card */}
-                      {MODEL_SPECS[agent.model] && (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-[11px] opacity-75 block mb-1">
+                              {isCustom ? "Custom Model String" : `Model Engine (${filteredModels.length} shown)`}
+                            </label>
+
+                            {isCustom ? (
+                              <input
+                                type="text"
+                                value={agent.model}
+                                onChange={(e) => updateAgent(index, "model", e.target.value)}
+                                placeholder="e.g. openrouter/x-ai/grok-2"
+                                className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
+                                  isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                                }`}
+                              />
+                            ) : (
+                              <select
+                                value={agent.model}
+                                onChange={(e) => {
+                                  const newModel = e.target.value;
+                                  updateAgent(index, "model", newModel);
+                                  const targetModel = liveModels.find((m) => m.id === newModel) || MODEL_SPECS[newModel];
+                                  if (targetModel) {
+                                    updateAgent(index, "provider", targetModel.provider);
+                                  }
+                                }}
+                                className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
+                                  isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
+                                }`}
+                              >
+                                {filteredModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.name} [{m.badge}]
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+
+                          <div>
+                            <label className="text-[11px] opacity-75 block mb-1">Provider Engine</label>
+                            <input
+                              type="text"
+                              value={agent.provider}
+                              onChange={(e) => updateAgent(index, "provider", e.target.value)}
+                              className={`w-full rounded-lg px-3 py-2 border focus:outline-none ${
+                                isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        {/* LIVE PRICING & TELEMETRY HUD CARD */}
                         <div
                           className={`mt-2 p-3 rounded-xl border text-[11px] font-mono space-y-2 ${
                             isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
@@ -1267,42 +1418,42 @@ export default function MissionControlDashboard() {
                         >
                           <div className="flex items-center justify-between">
                             <span className="opacity-75 flex items-center gap-1 font-bold">
-                              <span>Pricing Tier</span>
+                              <span>Model Pricing</span>
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                                MODEL_SPECS[agent.model].isFree
+                                pricingInfo.isFree
                                   ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                                   : "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30"
                               }`}
                             >
-                              {MODEL_SPECS[agent.model].badge}
+                              {pricingInfo.badge}
                             </span>
                           </div>
 
                           <div className="grid grid-cols-3 gap-2 pt-1 border-t border-inherit">
                             <div className="space-y-0.5">
                               <span className="opacity-60 block text-[10px]">📥 Input (1M)</span>
-                              <span className="font-bold text-emerald-400">{MODEL_SPECS[agent.model].inputCost}</span>
+                              <span className="font-bold text-emerald-400">{pricingInfo.inputCost}</span>
                             </div>
                             <div className="space-y-0.5">
                               <span className="opacity-60 block text-[10px]">📤 Output (1M)</span>
-                              <span className="font-bold text-emerald-400">{MODEL_SPECS[agent.model].outputCost}</span>
+                              <span className="font-bold text-emerald-400">{pricingInfo.outputCost}</span>
                             </div>
                             <div className="space-y-0.5">
                               <span className="opacity-60 block text-[10px]">⚡ Context</span>
-                              <span className="font-bold">{MODEL_SPECS[agent.model].context}</span>
+                              <span className="font-bold">{pricingInfo.context}</span>
                             </div>
                           </div>
                         </div>
-                      )}
+                      </div>
                     </div>
-                  </div>
-                ))}
-
+                  );
+                })}
               </div>
             </motion.div>
           )}
+
 
           {/* TAB 4: API VAULT */}
           {activeTab === "keys" && (
