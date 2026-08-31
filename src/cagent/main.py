@@ -478,9 +478,6 @@ class ServiceHandler:
     else:
         content = "# MultiAgents Workspace File\n"
 
-    return {"path": path, "content": content}
-
-
 @app.post("/api/workspace/file")
 async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
     """Writes modified code directly back into the workspace on disk and inside sandbox."""
@@ -495,7 +492,35 @@ async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
     return {"status": "saved", "path": req.file_path}
 
 
+@app.get("/api/opencode/status")
+async def get_opencode_status(endpoint: Optional[str] = None) -> Dict[str, Any]:
+    """Probe connectivity to the OpenCode headless server (default: http://localhost:4096)."""
+    target_endpoint = endpoint or os.getenv("OPENCODE_API_ENDPOINT", "http://localhost:4096")
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=0.5) as client:
+            resp = await client.get(f"{target_endpoint.rstrip('/')}/health")
+            if resp.status_code == 200:
+                return {
+                    "status": "connected",
+                    "endpoint": target_endpoint,
+                    "online": True,
+                    "info": "OpenCode Headless Engine Active",
+                }
+    except Exception:
+        pass
+
+
+    return {
+        "status": "offline",
+        "endpoint": target_endpoint,
+        "online": False,
+        "info": "OpenCode server not detected on target endpoint",
+    }
+
+
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:
+
     """Launch the Uvicorn ASGI server."""
     uvicorn.run(app, host=host, port=port, log_level="info")
 

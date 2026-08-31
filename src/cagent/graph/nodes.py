@@ -34,6 +34,7 @@ def calculate_sha256(content: str) -> str:
 def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
     """Unified LLM router supporting:
 
+    - OpenCode: "opencode-headless", "opencode/default", "opencode/qwen-2.5-coder" (via OPENCODE_API_ENDPOINT)
     - OpenRouter: "openrouter/deepseek/deepseek-coder", "openrouter/meta-llama/llama-3.1-70b-instruct"
     - HuggingFace Local / TGI: "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct"
     - Direct Providers: "anthropic/claude-3-5-sonnet", "gemini/gemini-1.5-flash", "openai/gpt-4o"
@@ -52,9 +53,20 @@ def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
         "temperature": 0.1,
     }
 
-    # If calling OpenRouter, LiteLLM automatically uses os.environ["OPENROUTER_API_KEY"]
+    # OpenCode Headless Engine Integration
+    if model_id == "opencode-headless" or model_id.startswith("opencode"):
+        opencode_endpoint = os.getenv("OPENCODE_API_ENDPOINT", "http://localhost:4096")
+        opencode_key = os.getenv("OPENCODE_API_KEY", "opencode-local-key")
+        
+        # Route via OpenAI-compatible LiteLLM proxy
+        sub_model = model_id.split("/", 1)[1] if "/" in model_id else "default"
+        kwargs["model"] = f"openai/{sub_model}"
+        kwargs["api_base"] = f"{opencode_endpoint}/v1" if not opencode_endpoint.endswith("/v1") else opencode_endpoint
+        kwargs["api_key"] = opencode_key
+        kwargs["custom_llm_provider"] = "openai"
+
     # If calling a local custom Hugging Face / vLLM / TGI endpoint:
-    if "huggingface" in model_id and os.getenv("HF_ENDPOINT_URL"):
+    elif "huggingface" in model_id and os.getenv("HF_ENDPOINT_URL"):
         kwargs["api_base"] = os.getenv("HF_ENDPOINT_URL")
         kwargs["api_key"] = os.getenv("HUGGINGFACE_API_KEY", os.getenv("HF_TOKEN", "dummy_key"))
 
@@ -62,7 +74,9 @@ def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
         response = litellm.completion(**kwargs)
         return response.choices[0].message.content or ""
     except Exception as e:
-        return f"# [LLM Fallback due to: {str(e)}]\n"
+        # Graceful fallback for offline sandbox or testing
+        return f"# [OpenCode/LLM Synthesis Fallback]\n# Target: {model_id}\n# Info: {str(e)}\n"
+
 
 
 def calculate_complexity_score(

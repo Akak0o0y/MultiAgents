@@ -69,16 +69,34 @@ export default function MissionControlDashboard() {
 
   // API Key Vault
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({
+    OPENCODE_API_ENDPOINT: "http://localhost:4096",
+    OPENCODE_API_KEY: "",
     OPENROUTER_API_KEY: "",
     HUGGINGFACE_API_KEY: "",
     HF_ENDPOINT_URL: "",
     ANTHROPIC_API_KEY: "",
     GEMINI_API_KEY: "",
     OPENAI_API_KEY: "",
-    OPENCODE_API_ENDPOINT: "http://localhost:4096",
     E2B_API_KEY: "",
   });
   const [keysSaved, setKeysSaved] = useState(false);
+  const [opencodeTesting, setOpencodeTesting] = useState(false);
+  const [opencodeOnline, setOpencodeOnline] = useState<boolean | null>(null);
+
+  const testOpenCodeConnection = async () => {
+    setOpencodeTesting(true);
+    try {
+      const endpoint = apiKeys.OPENCODE_API_ENDPOINT || "http://localhost:4096";
+      const res = await fetch(`http://127.0.0.1:8000/api/opencode/status?endpoint=${encodeURIComponent(endpoint)}`);
+      const data = await res.json();
+      setOpencodeOnline(data.online === true);
+    } catch {
+      setOpencodeOnline(false);
+    } finally {
+      setOpencodeTesting(false);
+    }
+  };
+
 
   // Agent Ensemble
   const [agentCount, setAgentCount] = useState<number>(3);
@@ -1031,6 +1049,13 @@ export default function MissionControlDashboard() {
                               isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
                             }`}
                           >
+                            <optgroup label="OpenCode Agentic Engine (Headless)">
+                              <option value="opencode-headless">OpenCode: Headless Compiler (Port 4096)</option>
+                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet</option>
+                              <option value="opencode/deepseek-coder">OpenCode: DeepSeek Coder V2.5</option>
+                              <option value="opencode/qwen-2.5-coder">OpenCode: Qwen 2.5 Coder 32B</option>
+                            </optgroup>
+
                             <optgroup label="OpenRouter (200+ Multi-Model Router)">
                               <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder V2.5</option>
                               <option value="openrouter/meta-llama/llama-3.1-405b-instruct">OpenRouter: Llama 3.1 405B</option>
@@ -1049,7 +1074,6 @@ export default function MissionControlDashboard() {
                               <option value="claude-3-5-sonnet">Direct: Anthropic Claude 3.5 Sonnet</option>
                               <option value="gemini-1.5-flash">Direct: Google Gemini 1.5 Flash</option>
                               <option value="gpt-4o">Direct: OpenAI GPT-4o / o1</option>
-                              <option value="opencode-headless">Local: OpenCode Headless</option>
                             </optgroup>
                           </select>
 
@@ -1083,22 +1107,44 @@ export default function MissionControlDashboard() {
               exit={{ opacity: 0, y: -8 }}
               className="flex-1 p-8 max-w-2xl mx-auto overflow-y-auto w-full space-y-6"
             >
-              <div className="border-b pb-5 border-inherit">
-                <h2 className="text-lg font-bold flex items-center gap-2">
-                  <Key className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
-                  Runtime API Key Vault
-                </h2>
+              <div className="border-b pb-5 border-inherit flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-bold flex items-center gap-2">
+                    <Key className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Runtime API Key & OpenCode Vault
+                  </h2>
+                  <p className="text-xs opacity-60 font-mono mt-1">Configure cloud aggregators, local OpenCode engine, and direct AI providers.</p>
+                </div>
+              </div>
+
+              {/* OpenCode Connection Bar */}
+              <div className={`p-4 rounded-xl border flex items-center justify-between ${isDark ? "bg-[#1e1e1e] border-emerald-500/30" : "bg-white border-[#E8E2D8]"}`}>
+                <div className="flex items-center gap-3 font-mono text-xs">
+                  <span className={`w-3 h-3 rounded-full ${opencodeOnline === true ? "bg-emerald-500 animate-pulse" : opencodeOnline === false ? "bg-rose-500" : "bg-amber-400"}`}></span>
+                  <div>
+                    <div className="font-bold">OpenCode API Engine</div>
+                    <div className="text-[11px] opacity-75">{opencodeOnline === true ? "Connected & Ready on " + (apiKeys.OPENCODE_API_ENDPOINT || "http://localhost:4096") : opencodeOnline === false ? "Server unreachable (Ensure 'opencode serve' is running)" : "Click probe to verify connection"}</div>
+                  </div>
+                </div>
+                <button
+                  onClick={testOpenCodeConnection}
+                  disabled={opencodeTesting}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${isDark ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 border border-emerald-500/40" : "bg-[#C86446]/10 text-[#C86446] hover:bg-[#C86446]/20 border border-[#C86446]/30"}`}
+                >
+                  {opencodeTesting ? "Probing..." : "Test OpenCode"}
+                </button>
               </div>
 
               <div className="space-y-4">
                 {[
+                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode API Endpoint URL", placeholder: "http://localhost:4096", desc: "Local or remote OpenCode headless server endpoint." },
+                  { id: "OPENCODE_API_KEY", label: "OpenCode API Token (Optional)", placeholder: "opencode-...", desc: "Bearer token if your OpenCode daemon is password-protected." },
                   { id: "OPENROUTER_API_KEY", label: "OpenRouter API Key (200+ Multi-Model Router)", placeholder: "sk-or-v1-...", desc: "Enables DeepSeek Coder, Llama 3.1 405B, Qwen 2.5 Coder, and Mistral via OpenRouter." },
                   { id: "HUGGINGFACE_API_KEY", label: "Hugging Face Token (Local / Hub)", placeholder: "hf_...", desc: "Access to gated models and dedicated Hugging Face Inference Endpoints." },
                   { id: "HF_ENDPOINT_URL", label: "Local Hugging Face / vLLM Endpoint URL (100% Offline)", placeholder: "http://localhost:8080/v1", desc: "Point to your local vLLM, Text-Generation-Inference (TGI), or Ollama server." },
                   { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-...", desc: "Direct Claude 3.5 Sonnet & Claude 3.7 access." },
                   { id: "GEMINI_API_KEY", label: "Google Gemini API Key", placeholder: "AIzaSy...", desc: "Direct Gemini 1.5 Flash & 2.5 Pro access." },
                   { id: "OPENAI_API_KEY", label: "OpenAI API Key", placeholder: "sk-proj-...", desc: "Direct GPT-4o and o1 reasoning models." },
-                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode Endpoint", placeholder: "http://localhost:4096", desc: "Local OpenCode headless compiler engine." },
                   { id: "E2B_API_KEY", label: "E2B Sandbox Cloud Key", placeholder: "e2b_...", desc: "Cloud code interpreter sandboxes." },
                 ].map((field) => (
                   <div
@@ -1122,6 +1168,7 @@ export default function MissionControlDashboard() {
                     <p className="text-[11px] opacity-60 font-mono">{field.desc}</p>
                   </div>
                 ))}
+
 
 
                 <button
