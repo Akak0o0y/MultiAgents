@@ -69,8 +69,8 @@ export default function MissionControlDashboard() {
 
   // API Key Vault
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({
-    OPENCODE_API_ENDPOINT: "http://localhost:4096",
     OPENCODE_API_KEY: "",
+    OPENCODE_API_ENDPOINT: "http://localhost:4096/v1",
     OPENROUTER_API_KEY: "",
     HUGGINGFACE_API_KEY: "",
     HF_ENDPOINT_URL: "",
@@ -79,6 +79,7 @@ export default function MissionControlDashboard() {
     OPENAI_API_KEY: "",
     E2B_API_KEY: "",
   });
+
   const [keysSaved, setKeysSaved] = useState(false);
   const [opencodeTesting, setOpencodeTesting] = useState(false);
   const [opencodeOnline, setOpencodeOnline] = useState<boolean | null>(null);
@@ -1049,12 +1050,14 @@ export default function MissionControlDashboard() {
                               isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
                             }`}
                           >
-                            <optgroup label="OpenCode Agentic Engine (Headless)">
-                              <option value="opencode-headless">OpenCode: Headless Compiler (Port 4096)</option>
-                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet</option>
+                            <optgroup label="OpenCode API Models">
                               <option value="opencode/deepseek-coder">OpenCode: DeepSeek Coder V2.5</option>
-                              <option value="opencode/qwen-2.5-coder">OpenCode: Qwen 2.5 Coder 32B</option>
+                              <option value="opencode/qwen-2.5-coder-32b">OpenCode: Qwen 2.5 Coder 32B</option>
+                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet</option>
+                              <option value="opencode/build-agent">OpenCode: Autonomous Build Agent</option>
+                              <option value="opencode-headless">OpenCode: Headless Core</option>
                             </optgroup>
+
 
                             <optgroup label="OpenRouter (200+ Multi-Model Router)">
                               <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder V2.5</option>
@@ -1137,8 +1140,8 @@ export default function MissionControlDashboard() {
 
               <div className="space-y-4">
                 {[
-                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode API Endpoint URL", placeholder: "http://localhost:4096", desc: "Local or remote OpenCode headless server endpoint." },
-                  { id: "OPENCODE_API_KEY", label: "OpenCode API Token (Optional)", placeholder: "opencode-...", desc: "Bearer token if your OpenCode daemon is password-protected." },
+                  { id: "OPENCODE_API_KEY", label: "OpenCode API Key / Auth Token", placeholder: "opencode_...", desc: "Bearer token if your OpenCode daemon is password-protected or cloud-hosted." },
+                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode API Endpoint URL", placeholder: "http://localhost:4096/v1", desc: "Local or remote OpenCode headless server endpoint." },
                   { id: "OPENROUTER_API_KEY", label: "OpenRouter API Key (200+ Multi-Model Router)", placeholder: "sk-or-v1-...", desc: "Enables DeepSeek Coder, Llama 3.1 405B, Qwen 2.5 Coder, and Mistral via OpenRouter." },
                   { id: "HUGGINGFACE_API_KEY", label: "Hugging Face Token (Local / Hub)", placeholder: "hf_...", desc: "Access to gated models and dedicated Hugging Face Inference Endpoints." },
                   { id: "HF_ENDPOINT_URL", label: "Local Hugging Face / vLLM Endpoint URL (100% Offline)", placeholder: "http://localhost:8080/v1", desc: "Point to your local vLLM, Text-Generation-Inference (TGI), or Ollama server." },
