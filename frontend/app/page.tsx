@@ -57,7 +57,165 @@ interface WorkspaceFile {
   size: number;
 }
 
+interface ModelPriceInfo {
+  name: string;
+  provider: string;
+  isFree: boolean;
+  inputCost: string;
+  outputCost: string;
+  context: string;
+  badge: string;
+}
+
+const MODEL_SPECS: Record<string, ModelPriceInfo> = {
+  "opencode-headless": {
+    name: "OpenCode: Headless Core",
+    provider: "OpenCode Engine",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "128K",
+    badge: "100% FREE ($0.00)",
+  },
+  "opencode/deepseek-coder": {
+    name: "OpenCode: DeepSeek Coder V2.5",
+    provider: "OpenCode Engine",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "128K",
+    badge: "100% FREE ($0.00)",
+  },
+  "opencode/qwen-2.5-coder-32b": {
+    name: "OpenCode: Qwen 2.5 Coder 32B",
+    provider: "OpenCode Engine",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "128K",
+    badge: "100% FREE ($0.00)",
+  },
+  "opencode/claude-3-5-sonnet": {
+    name: "OpenCode: Claude 3.5 Sonnet",
+    provider: "OpenCode Pipeline",
+    isFree: false,
+    inputCost: "$3.00 / 1M",
+    outputCost: "$15.00 / 1M",
+    context: "200K",
+    badge: "$3.00 in / $15.00 out",
+  },
+  "opencode/build-agent": {
+    name: "OpenCode: Autonomous Build Agent",
+    provider: "OpenCode Engine",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "64K",
+    badge: "100% FREE ($0.00)",
+  },
+  "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct": {
+    name: "HuggingFace: Qwen 2.5 Coder 7B",
+    provider: "Local vLLM/Ollama",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "32K",
+    badge: "100% FREE (Local)",
+  },
+  "huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct": {
+    name: "HuggingFace: Llama 3.1 8B",
+    provider: "Local vLLM/TGI",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "128K",
+    badge: "100% FREE (Local)",
+  },
+  "huggingface/mistralai/Mistral-7B-Instruct-v0.3": {
+    name: "HuggingFace: Mistral 7B",
+    provider: "Local vLLM/TGI",
+    isFree: true,
+    inputCost: "$0.00 / 1M",
+    outputCost: "$0.00 / 1M",
+    context: "32K",
+    badge: "100% FREE (Local)",
+  },
+  "openrouter/deepseek/deepseek-coder": {
+    name: "OpenRouter: DeepSeek Coder V2.5",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.14 / 1M",
+    outputCost: "$0.28 / 1M",
+    context: "128K",
+    badge: "$0.14 in / $0.28 out",
+  },
+  "openrouter/qwen/qwen-2.5-coder-32b-instruct": {
+    name: "OpenRouter: Qwen 2.5 Coder 32B",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.07 / 1M",
+    outputCost: "$0.14 / 1M",
+    context: "128K",
+    badge: "$0.07 in / $0.14 out",
+  },
+  "openrouter/meta-llama/llama-3.1-70b-instruct": {
+    name: "OpenRouter: Llama 3.1 70B",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.35 / 1M",
+    outputCost: "$0.40 / 1M",
+    context: "128K",
+    badge: "$0.35 in / $0.40 out",
+  },
+  "openrouter/meta-llama/llama-3.1-405b-instruct": {
+    name: "OpenRouter: Llama 3.1 405B",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$2.00 / 1M",
+    outputCost: "$2.00 / 1M",
+    context: "128K",
+    badge: "$2.00 in / $2.00 out",
+  },
+  "openrouter/anthropic/claude-3.5-sonnet": {
+    name: "OpenRouter: Claude 3.5 Sonnet",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$3.00 / 1M",
+    outputCost: "$15.00 / 1M",
+    context: "200K",
+    badge: "$3.00 in / $15.00 out",
+  },
+  "gemini-1.5-flash": {
+    name: "Direct: Google Gemini 1.5 Flash",
+    provider: "Google AI Studio",
+    isFree: true,
+    inputCost: "$0.075 / 1M",
+    outputCost: "$0.30 / 1M",
+    context: "1,000,000",
+    badge: "FREE Tier Available",
+  },
+  "claude-3-5-sonnet": {
+    name: "Direct: Anthropic Claude 3.5 Sonnet",
+    provider: "Anthropic Direct",
+    isFree: false,
+    inputCost: "$3.00 / 1M",
+    outputCost: "$15.00 / 1M",
+    context: "200K",
+    badge: "$3.00 in / $15.00 out",
+  },
+  "gpt-4o": {
+    name: "Direct: OpenAI GPT-4o",
+    provider: "OpenAI Direct",
+    isFree: false,
+    inputCost: "$2.50 / 1M",
+    outputCost: "$10.00 / 1M",
+    context: "128K",
+    badge: "$2.50 in / $10.00 out",
+  },
+};
+
 export default function MissionControlDashboard() {
+
   const [mounted, setMounted] = useState(false);
 
   // Theme Toggle: VS Code Dark vs Claude Warm Ivory
@@ -1045,45 +1203,50 @@ export default function MissionControlDashboard() {
                           <label className="text-[11px] opacity-75 block mb-1">Model Engine</label>
                           <select
                             value={agent.model}
-                            onChange={(e) => updateAgent(index, "model", e.target.value)}
+                            onChange={(e) => {
+                              const newModel = e.target.value;
+                              updateAgent(index, "model", newModel);
+                              if (MODEL_SPECS[newModel]) {
+                                updateAgent(index, "provider", MODEL_SPECS[newModel].provider);
+                              }
+                            }}
                             className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
                               isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
                             }`}
                           >
-                            <optgroup label="OpenCode API Models">
-                              <option value="opencode/deepseek-coder">OpenCode: DeepSeek Coder V2.5</option>
-                              <option value="opencode/qwen-2.5-coder-32b">OpenCode: Qwen 2.5 Coder 32B</option>
-                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet</option>
-                              <option value="opencode/build-agent">OpenCode: Autonomous Build Agent</option>
-                              <option value="opencode-headless">OpenCode: Headless Core</option>
+                            <optgroup label="OpenCode API Models (Local / Cloud Engine)">
+                              <option value="opencode/deepseek-coder">OpenCode: DeepSeek Coder V2.5 [FREE $0.00]</option>
+                              <option value="opencode/qwen-2.5-coder-32b">OpenCode: Qwen 2.5 Coder 32B [FREE $0.00]</option>
+                              <option value="opencode/claude-3-5-sonnet">OpenCode: Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
+                              <option value="opencode/build-agent">OpenCode: Autonomous Build Agent [FREE $0.00]</option>
+                              <option value="opencode-headless">OpenCode: Headless Core [FREE $0.00]</option>
                             </optgroup>
 
-
                             <optgroup label="OpenRouter (200+ Multi-Model Router)">
-                              <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder V2.5</option>
-                              <option value="openrouter/meta-llama/llama-3.1-405b-instruct">OpenRouter: Llama 3.1 405B</option>
-                              <option value="openrouter/meta-llama/llama-3.1-70b-instruct">OpenRouter: Llama 3.1 70B</option>
-                              <option value="openrouter/qwen/qwen-2.5-coder-32b-instruct">OpenRouter: Qwen 2.5 Coder 32B</option>
-                              <option value="openrouter/anthropic/claude-3.5-sonnet">OpenRouter: Claude 3.5 Sonnet</option>
+                              <option value="openrouter/deepseek/deepseek-coder">OpenRouter: DeepSeek Coder [$0.14 in / $0.28 out]</option>
+                              <option value="openrouter/qwen/qwen-2.5-coder-32b-instruct">OpenRouter: Qwen 2.5 Coder [$0.07 in / $0.14 out]</option>
+                              <option value="openrouter/meta-llama/llama-3.1-70b-instruct">OpenRouter: Llama 3.1 70B [$0.35 in / $0.40 out]</option>
+                              <option value="openrouter/meta-llama/llama-3.1-405b-instruct">OpenRouter: Llama 3.1 405B [$2.00 in / $2.00 out]</option>
+                              <option value="openrouter/anthropic/claude-3.5-sonnet">OpenRouter: Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
                             </optgroup>
 
                             <optgroup label="Hugging Face & Local Models">
-                              <option value="huggingface/Qwen/Qwen2.5-Coder-7B-Instruct">HuggingFace: Qwen 2.5 Coder 7B (Local/TGI)</option>
-                              <option value="huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct">HuggingFace: Llama 3.1 8B (Local)</option>
-                              <option value="huggingface/mistralai/Mistral-7B-Instruct-v0.3">HuggingFace: Mistral 7B (Local)</option>
+                              <option value="huggingface/Qwen/Qwen2.5-Coder-7B-Instruct">HuggingFace: Qwen 2.5 Coder 7B [FREE $0.00 Local]</option>
+                              <option value="huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct">HuggingFace: Llama 3.1 8B [FREE $0.00 Local]</option>
+                              <option value="huggingface/mistralai/Mistral-7B-Instruct-v0.3">HuggingFace: Mistral 7B [FREE $0.00 Local]</option>
                             </optgroup>
 
                             <optgroup label="Direct Commercial Providers">
-                              <option value="claude-3-5-sonnet">Direct: Anthropic Claude 3.5 Sonnet</option>
-                              <option value="gemini-1.5-flash">Direct: Google Gemini 1.5 Flash</option>
-                              <option value="gpt-4o">Direct: OpenAI GPT-4o / o1</option>
+                              <option value="gemini-1.5-flash">Direct: Google Gemini 1.5 Flash [FREE Tier / $0.075 in]</option>
+                              <option value="claude-3-5-sonnet">Direct: Anthropic Claude 3.5 Sonnet [$3.00 in / $15.00 out]</option>
+                              <option value="gpt-4o">Direct: OpenAI GPT-4o [$2.50 in / $10.00 out]</option>
                             </optgroup>
                           </select>
 
                         </div>
 
                         <div>
-                          <label className="text-[11px] opacity-75 block mb-1">Provider</label>
+                          <label className="text-[11px] opacity-75 block mb-1">Provider Engine</label>
                           <input
                             type="text"
                             value={agent.provider}
@@ -1094,9 +1257,49 @@ export default function MissionControlDashboard() {
                           />
                         </div>
                       </div>
+
+                      {/* Live Cost & Context HUD Card */}
+                      {MODEL_SPECS[agent.model] && (
+                        <div
+                          className={`mt-2 p-3 rounded-xl border text-[11px] font-mono space-y-2 ${
+                            isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="opacity-75 flex items-center gap-1 font-bold">
+                              <span>Pricing Tier</span>
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                MODEL_SPECS[agent.model].isFree
+                                  ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                                  : "bg-cyan-500/20 text-cyan-400 border border-cyan-500/30"
+                              }`}
+                            >
+                              {MODEL_SPECS[agent.model].badge}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 pt-1 border-t border-inherit">
+                            <div className="space-y-0.5">
+                              <span className="opacity-60 block text-[10px]">📥 Input (1M)</span>
+                              <span className="font-bold text-emerald-400">{MODEL_SPECS[agent.model].inputCost}</span>
+                            </div>
+                            <div className="space-y-0.5">
+                              <span className="opacity-60 block text-[10px]">📤 Output (1M)</span>
+                              <span className="font-bold text-emerald-400">{MODEL_SPECS[agent.model].outputCost}</span>
+                            </div>
+                            <div className="space-y-0.5">
+                              <span className="opacity-60 block text-[10px]">⚡ Context</span>
+                              <span className="font-bold">{MODEL_SPECS[agent.model].context}</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
+
               </div>
             </motion.div>
           )}

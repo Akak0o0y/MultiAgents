@@ -511,15 +511,190 @@ async def get_opencode_status(endpoint: Optional[str] = None) -> Dict[str, Any]:
         pass
 
 
-    return {
-        "status": "offline",
-        "endpoint": target_endpoint,
-        "online": False,
-        "info": "OpenCode server not detected on target endpoint",
-    }
+MODEL_PRICING_CATALOG = [
+    # OpenCode Local & Headless ($0.00 FREE)
+    {
+        "id": "opencode-headless",
+        "name": "OpenCode: Headless Core",
+        "provider": "OpenCode",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "128K",
+        "badge": "FREE ($0.00)",
+        "description": "100% Free & Offline execution via local OpenCode daemon on Port 4096.",
+    },
+    {
+        "id": "opencode/deepseek-coder",
+        "name": "OpenCode: DeepSeek Coder V2.5",
+        "provider": "OpenCode",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "128K",
+        "badge": "FREE ($0.00)",
+        "description": "High-speed code synthesis hosted on local OpenCode instance.",
+    },
+    {
+        "id": "opencode/qwen-2.5-coder-32b",
+        "name": "OpenCode: Qwen 2.5 Coder 32B",
+        "provider": "OpenCode",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "128K",
+        "badge": "FREE ($0.00)",
+        "description": "Top-tier open-source coding engine running through OpenCode.",
+    },
+    {
+        "id": "opencode/claude-3-5-sonnet",
+        "name": "OpenCode: Claude 3.5 Sonnet",
+        "provider": "OpenCode",
+        "is_free": False,
+        "input_cost_per_1m": 3.0,
+        "output_cost_per_1m": 15.0,
+        "context_window": "200K",
+        "badge": "$3.00 / $15.00",
+        "description": "Enterprise reasoning routed via OpenCode agentic pipeline.",
+    },
+    {
+        "id": "opencode/build-agent",
+        "name": "OpenCode: Autonomous Build Agent",
+        "provider": "OpenCode",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "64K",
+        "badge": "FREE ($0.00)",
+        "description": "Autonomous build & compile worker running on local OpenCode.",
+    },
+    # Hugging Face & Local TGI ($0.00 FREE)
+    {
+        "id": "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct",
+        "name": "HuggingFace: Qwen 2.5 Coder 7B (Local)",
+        "provider": "HuggingFace",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "32K",
+        "badge": "FREE ($0.00)",
+        "description": "Local offline model via vLLM/Ollama ($0.00 cost).",
+    },
+    {
+        "id": "huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct",
+        "name": "HuggingFace: Llama 3.1 8B (Local)",
+        "provider": "HuggingFace",
+        "is_free": True,
+        "input_cost_per_1m": 0.0,
+        "output_cost_per_1m": 0.0,
+        "context_window": "128K",
+        "badge": "FREE ($0.00)",
+        "description": "Local offline Llama 3.1 8B via vLLM/TGI.",
+    },
+    # OpenRouter Models (Low-Cost & Flagship)
+    {
+        "id": "openrouter/deepseek/deepseek-coder",
+        "name": "OpenRouter: DeepSeek Coder V2.5",
+        "provider": "OpenRouter",
+        "is_free": False,
+        "input_cost_per_1m": 0.14,
+        "output_cost_per_1m": 0.28,
+        "context_window": "128K",
+        "badge": "$0.14 / $0.28",
+        "description": "Exceptional coding performance at ultra-low cost ($0.14/1M in, $0.28/1M out).",
+    },
+    {
+        "id": "openrouter/qwen/qwen-2.5-coder-32b-instruct",
+        "name": "OpenRouter: Qwen 2.5 Coder 32B",
+        "provider": "OpenRouter",
+        "is_free": False,
+        "input_cost_per_1m": 0.07,
+        "output_cost_per_1m": 0.14,
+        "context_window": "128K",
+        "badge": "$0.07 / $0.14",
+        "description": "Budget-friendly state-of-the-art coding model ($0.07/1M in, $0.14/1M out).",
+    },
+    {
+        "id": "openrouter/meta-llama/llama-3.1-70b-instruct",
+        "name": "OpenRouter: Llama 3.1 70B",
+        "provider": "OpenRouter",
+        "is_free": False,
+        "input_cost_per_1m": 0.35,
+        "output_cost_per_1m": 0.40,
+        "context_window": "128K",
+        "badge": "$0.35 / $0.40",
+        "description": "High intelligence general software engineering engine.",
+    },
+    {
+        "id": "openrouter/meta-llama/llama-3.1-405b-instruct",
+        "name": "OpenRouter: Llama 3.1 405B",
+        "provider": "OpenRouter",
+        "is_free": False,
+        "input_cost_per_1m": 2.00,
+        "output_cost_per_1m": 2.00,
+        "context_window": "128K",
+        "badge": "$2.00 / $2.00",
+        "description": "Meta's flagship 405B frontier open weights reasoning model.",
+    },
+    {
+        "id": "openrouter/anthropic/claude-3.5-sonnet",
+        "name": "OpenRouter: Claude 3.5 Sonnet",
+        "provider": "OpenRouter",
+        "is_free": False,
+        "input_cost_per_1m": 3.00,
+        "output_cost_per_1m": 15.00,
+        "context_window": "200K",
+        "badge": "$3.00 / $15.00",
+        "description": "Best-in-class multi-agent reasoning and architectural synthesis.",
+    },
+    # Direct Commercial Providers
+    {
+        "id": "gemini-1.5-flash",
+        "name": "Direct: Google Gemini 1.5 Flash",
+        "provider": "Google Gemini",
+        "is_free": True,
+        "input_cost_per_1m": 0.075,
+        "output_cost_per_1m": 0.30,
+        "context_window": "1,000,000",
+        "badge": "FREE Tier / $0.075",
+        "description": "Free Tier available on Google AI Studio; 1 Million token context.",
+    },
+    {
+        "id": "claude-3-5-sonnet",
+        "name": "Direct: Anthropic Claude 3.5 Sonnet",
+        "provider": "Anthropic",
+        "is_free": False,
+        "input_cost_per_1m": 3.00,
+        "output_cost_per_1m": 15.00,
+        "context_window": "200K",
+        "badge": "$3.00 / $15.00",
+        "description": "Frontier code generation and zero-shot contract compliance.",
+    },
+    {
+        "id": "gpt-4o",
+        "name": "Direct: OpenAI GPT-4o",
+        "provider": "OpenAI",
+        "is_free": False,
+        "input_cost_per_1m": 2.50,
+        "output_cost_per_1m": 10.00,
+        "context_window": "128K",
+        "badge": "$2.50 / $10.00",
+        "description": "OpenAI flagship multimodal code generation model.",
+    },
+]
+
+
+@app.get("/api/models/catalog")
+async def get_models_catalog(provider: Optional[str] = None) -> Dict[str, Any]:
+    """Retrieve full catalog of available models with real-time cost, free badges, and context windows."""
+    models = MODEL_PRICING_CATALOG
+    if provider:
+        models = [m for m in models if m["provider"].lower() == provider.lower()]
+    return {"status": "ok", "total": len(models), "models": models}
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:
+
 
     """Launch the Uvicorn ASGI server."""
     uvicorn.run(app, host=host, port=port, log_level="info")
