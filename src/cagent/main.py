@@ -265,7 +265,14 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
             if key_name == "HUGGINGFACE_API_KEY":
                 os.environ["HF_TOKEN"] = key_val
 
-    # 2. Initialize or recover thread session
+    # 2. Configure active agent fleet models
+    if payload.agent_fleet:
+        if len(payload.agent_fleet) > 0 and payload.agent_fleet[0].model:
+            os.environ["CAGENT_LEADER_MODEL"] = payload.agent_fleet[0].model
+        if len(payload.agent_fleet) > 1 and payload.agent_fleet[1].model:
+            os.environ["CAGENT_WORKER_MODEL"] = payload.agent_fleet[1].model
+
+    # 3. Initialize or recover thread session
     thread_id = payload.thread_id or "cagent_session_live"
 
     if thread_id not in SESSIONS:
@@ -329,14 +336,7 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
 
     async def event_generator() -> AsyncGenerator[str, None]:
         try:
-            # Emit fleet status event
             fleet_info = [a.model_dump() for a in payload.agent_fleet]
-            fleet_payload = {
-                "status": "running",
-                "active_agents": len(payload.agent_fleet),
-                "fleet": fleet_info,
-            }
-            yield f"event: fleet_status\ndata: {json.dumps(fleet_payload)}\n\n"
             yield f"data: {json.dumps({'agent': 'complexity_scoring', 'data': {'status': 'analyzing', 'fleet': fleet_info}})}\n\n"
 
             stream_iter = (
@@ -357,7 +357,6 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
                             "data": clean_data,
                             "fleet": fleet_info,
                         }
-                        yield f"event: agent_event\ndata: {json.dumps(data_payload)}\n\n"
                         yield f"data: {json.dumps(data_payload)}\n\n"
             else:
                 for chunk in pipeline.stream(current_state, config=config):
@@ -371,17 +370,15 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
                             "data": clean_data,
                             "fleet": fleet_info,
                         }
-                        yield f"event: agent_event\ndata: {json.dumps(data_payload)}\n\n"
                         yield f"data: {json.dumps(data_payload)}\n\n"
 
             done_payload = {"message": "Pipeline completed successfully.", "thread_id": thread_id}
-            yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
             yield f"data: {json.dumps({'agent': 'done', 'data': done_payload})}\n\n"
 
         except Exception as e:
             error_payload = {"error": str(e)}
-            yield f"event: error\ndata: {json.dumps(error_payload)}\n\n"
             yield f"data: {json.dumps({'agent': 'error', 'data': error_payload})}\n\n"
+
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 

@@ -967,6 +967,8 @@ export default function MissionControlDashboard() {
       const decoder = new TextDecoder();
       if (!reader) return;
 
+      const processedStages = new Set<string>();
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -982,9 +984,12 @@ export default function MissionControlDashboard() {
               const parsed = JSON.parse(rawJson);
 
               if (parsed.agent) {
-                if (parsed.agent === "complexity_scoring") {
+                const agentKey = String(parsed.agent).toLowerCase();
+
+                if ((agentKey.includes("complexity") || agentKey.includes("scoring")) && !processedStages.has("plan")) {
+                  processedStages.add("plan");
                   const score = parsed.data?.complexity_score ?? 0.35;
-                  const tier = parsed.data?.model_tier ?? "Tier 2 (General)";
+                  const tier = parsed.data?.model_tier ?? "Tier 2 (General Engineering)";
                   setTerminalLogs((prev) => [
                     ...prev,
                     `[Orchestrator] Task analyzed. Complexity score: ${score} -> Routed to ${tier}`,
@@ -999,7 +1004,8 @@ export default function MissionControlDashboard() {
                       timestamp: getClientTime(),
                     },
                   ]);
-                } else if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
+                } else if ((agentKey.includes("contract") || agentKey.includes("synthesiz")) && parsed.data?.contracts && !processedStages.has("contract")) {
+                  processedStages.add("contract");
                   setContracts(parsed.data.contracts);
                   const firstContract = Object.values(parsed.data.contracts)[0] as any;
                   const path = firstContract?.contract_path || "contracts/service.d.ts";
@@ -1023,7 +1029,8 @@ export default function MissionControlDashboard() {
                   setAgents((prev) =>
                     prev.map((a, i) => ({ ...a, status: i === 0 ? "completed" : i === 1 ? "active" : "idle" }))
                   );
-                } else if (parsed.agent === "worker_execution") {
+                } else if ((agentKey.includes("worker") || agentKey.includes("task")) && !processedStages.has("worker")) {
+                  processedStages.add("worker");
                   const workerName = agents[1]?.name || "OpenCode Builder";
                   setTerminalLogs((prev) => [
                     ...prev,
@@ -1043,7 +1050,8 @@ export default function MissionControlDashboard() {
                     prev.map((a, i) => ({ ...a, status: i === 2 ? "active" : "completed" }))
                   );
                   fetchWorkspaceFiles();
-                } else if (parsed.agent === "sandbox_deterministic_verification") {
+                } else if ((agentKey.includes("verif") || agentKey.includes("check")) && !processedStages.has("verifier")) {
+                  processedStages.add("verifier");
                   const verifierName = agents[2]?.name || "Pytest Verifier";
                   setTerminalLogs((prev) => [
                     ...prev,
@@ -1070,6 +1078,7 @@ export default function MissionControlDashboard() {
           }
         }
       }
+
     } catch (err) {
       setMessages((prev) => [
         ...prev,
