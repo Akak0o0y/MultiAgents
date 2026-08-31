@@ -1091,7 +1091,10 @@ export default function MissionControlDashboard() {
                   ]);
                   setAgents((prev) =>
                     prev.map((a, i) => ({ ...a, status: i === 0 ? "completed" : i === 1 ? "active" : "idle" }))
+                  );
                 } else if (
+
+
                   (agentKey.includes("worker") || agentKey === "worker_execution" || agentKey === "worker_node") &&
                   !processedStages.has("worker")
                 ) {
