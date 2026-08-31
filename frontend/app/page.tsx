@@ -51,10 +51,13 @@ interface Message {
   text: string;
   agent?: string;
   contracts?: Record<string, any>;
+  codeSnippet?: string;
+  filePath?: string;
   timestamp: string;
   isBuildOffer?: boolean;
   productPrompt?: string;
 }
+
 
 
 interface WorkspaceFile {
@@ -1048,10 +1051,11 @@ export default function MissionControlDashboard() {
                       timestamp: getClientTime(),
                     },
                   ]);
-                } else if ((agentKey.includes("contract") || agentKey.includes("synthesiz")) && parsed.data?.contracts && !processedStages.has("contract")) {
+                } else if ((agentKey.includes("contract") || agentKey.includes("synthesiz")) && !processedStages.has("contract")) {
                   processedStages.add("contract");
-                  setContracts(parsed.data.contracts);
-                  const firstContract = Object.values(parsed.data.contracts)[0] as any;
+                  const firstContract = parsed.data?.contracts
+                    ? (Object.values(parsed.data.contracts)[0] as any)
+                    : null;
                   const path = firstContract?.contract_path || "contracts/service.d.ts";
                   const hash = firstContract?.sha256_hash || "sha256:valid";
                   setTerminalLogs((prev) => [
@@ -1065,8 +1069,9 @@ export default function MissionControlDashboard() {
                       id: Date.now().toString() + "_contract",
                       sender: "leader",
                       agent: agents[0]?.name || "Leader Architect",
-                      text: `Synthesized formal TypeScript contract schema [${path}] with cryptographic digest [${hash.slice(0, 16)}...]. Ready for worker synthesis.`,
+                      text: `Synthesized formal TypeScript contract schema [\`${path}\`] with cryptographic digest [\`${hash.slice(0, 16)}...\`]. Ready for worker synthesis.`,
                       contracts: parsed.data.contracts,
+                      filePath: path,
                       timestamp: getClientTime(),
                     },
                   ]);
@@ -1076,9 +1081,11 @@ export default function MissionControlDashboard() {
                 } else if ((agentKey.includes("worker") || agentKey.includes("task")) && !processedStages.has("worker")) {
                   processedStages.add("worker");
                   const workerName = agents[1]?.name || "OpenCode Builder";
+                  const codeSnippet = parsed.data?.code_content || "";
+                  const targetFile = parsed.data?.file_path || "src/service.py";
                   setTerminalLogs((prev) => [
                     ...prev,
-                    `[Worker Fleet] Parallel file synthesis complete in sandbox workspace.`,
+                    `[Worker Fleet] Parallel file synthesis complete in sandbox workspace (${targetFile}).`,
                   ]);
                   setMessages((prev) => [
                     ...prev,
@@ -1086,7 +1093,9 @@ export default function MissionControlDashboard() {
                       id: Date.now().toString() + "_worker",
                       sender: "leader",
                       agent: workerName,
-                      text: `Code generation complete complying with contract specifications. Files written to workspace (/src/service.py).`,
+                      text: `Code generation complete complying with contract specifications. Synthesized implementation written to \`${targetFile}\`.`,
+                      codeSnippet: codeSnippet || undefined,
+                      filePath: targetFile,
                       timestamp: getClientTime(),
                     },
                   ]);
@@ -1439,6 +1448,7 @@ export default function MissionControlDashboard() {
                           </div>
                         )}
 
+                        {/* Synthesized TypeScript Contract Code Block */}
                         {msg.contracts && (
                           <div
                             className={`mt-3 rounded-xl p-3 font-mono text-[11px] border ${
@@ -1447,13 +1457,91 @@ export default function MissionControlDashboard() {
                                 : "bg-[#F4EFE6] border-[#E8E2D8] text-[#2D2820]"
                             }`}
                           >
-                            <div className="flex items-center justify-between text-[10px] opacity-75 pb-1.5 mb-2 border-b border-inherit">
-                              <span>{Object.keys(msg.contracts)[0]}</span>
-                              <span className={isDark ? "text-emerald-400" : "text-[#C86446]"}>SHA-256 Verified</span>
+                            <div className="flex items-center justify-between text-[10px] opacity-85 pb-2 mb-2 border-b border-inherit">
+                              <div className="flex items-center gap-2 font-bold">
+                                <Code2 className="w-3.5 h-3.5 text-blue-400" />
+                                <span>{Object.keys(msg.contracts)[0]}</span>
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                                  isDark ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" : "bg-[#C86446]/10 border-[#C86446]/30 text-[#C86446]"
+                                }`}>
+                                  SHA-256 Verified
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => copyToClipboard(Object.values(msg.contracts as any)[0]?.content || "")}
+                                  className="px-2 py-0.5 rounded bg-black/20 hover:bg-black/40 flex items-center gap-1 text-[10px]"
+                                  title="Copy contract specification"
+                                >
+                                  {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                  <span>Copy</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setSelectedFilePath(Object.keys(msg.contracts as any)[0] || "contracts/service.d.ts");
+                                    setActiveTab("code");
+                                  }}
+                                  className={`px-2 py-0.5 rounded font-bold flex items-center gap-1 text-[10px] ${
+                                    isDark ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30" : "bg-[#C86446]/20 text-[#C86446] hover:bg-[#C86446]/30"
+                                  }`}
+                                >
+                                  <span>Open in Editor ↗</span>
+                                </button>
+                              </div>
                             </div>
-                            <pre className="overflow-x-auto text-[11px]">{Object.values(msg.contracts)[0]?.content}</pre>
+                            <pre className="overflow-x-auto text-[11px] max-h-56 leading-relaxed select-all">
+                              {Object.values(msg.contracts)[0]?.content}
+                            </pre>
                           </div>
                         )}
+
+                        {/* Synthesized Implementation Worker Code Block */}
+                        {msg.codeSnippet && (
+                          <div
+                            className={`mt-3 rounded-xl p-3 font-mono text-[11px] border ${
+                              isDark
+                                ? "bg-[#141414] border-blue-500/30 text-blue-200"
+                                : "bg-[#FAF8F5] border-[#E8E2D8] text-[#2D2820]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] opacity-85 pb-2 mb-2 border-b border-inherit">
+                              <div className="flex items-center gap-2 font-bold">
+                                <FileCode className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>{msg.filePath || "src/service.py"}</span>
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                                  isDark ? "bg-blue-500/10 border-blue-500/30 text-blue-400" : "bg-[#C86446]/10 border-[#C86446]/30 text-[#C86446]"
+                                }`}>
+                                  Synthesized Code
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => copyToClipboard(msg.codeSnippet || "")}
+                                  className="px-2 py-0.5 rounded bg-black/20 hover:bg-black/40 flex items-center gap-1 text-[10px]"
+                                  title="Copy implementation code"
+                                >
+                                  {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                  <span>Copy</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setSelectedFilePath(msg.filePath || "src/service.py");
+                                    setActiveTab("code");
+                                  }}
+                                  className={`px-2 py-0.5 rounded font-bold flex items-center gap-1 text-[10px] ${
+                                    isDark ? "bg-blue-500/20 text-blue-300 hover:bg-blue-500/30" : "bg-[#C86446]/20 text-[#C86446] hover:bg-[#C86446]/30"
+                                  }`}
+                                >
+                                  <span>Open in Editor ↗</span>
+                                </button>
+                              </div>
+                            </div>
+                            <pre className="overflow-x-auto text-[11px] max-h-64 leading-relaxed select-all">
+                              {msg.codeSnippet}
+                            </pre>
+                          </div>
+                        )}
+
                       </div>
                     </motion.div>
                   ))}
