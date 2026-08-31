@@ -656,21 +656,58 @@ export default function MissionControlDashboard() {
   }, []);
 
   const resolveModelPricing = (modelId: string) => {
+    if (!modelId) {
+      return {
+        name: "Unknown Model",
+        provider: "Unknown",
+        isFree: false,
+        inputCost: "N/A",
+        outputCost: "N/A",
+        context: "128K",
+        badge: "N/A",
+      };
+    }
+
+    // 1. Check exact match in liveModels
     const liveFound = liveModels.find((m) => m.id === modelId);
     if (liveFound) {
       return {
         name: liveFound.name,
         provider: liveFound.provider,
         isFree: liveFound.is_free,
-        inputCost: `$${liveFound.input_cost_per_1m.toFixed(2)} / 1M`,
-        outputCost: `$${liveFound.output_cost_per_1m.toFixed(2)} / 1M`,
+        inputCost: `$${liveFound.input_cost_per_1m.toFixed(liveFound.input_cost_per_1m < 0.01 && liveFound.input_cost_per_1m > 0 ? 4 : 2)} / 1M`,
+        outputCost: `$${liveFound.output_cost_per_1m.toFixed(liveFound.output_cost_per_1m < 0.01 && liveFound.output_cost_per_1m > 0 ? 4 : 2)} / 1M`,
         context: liveFound.context_window,
         badge: liveFound.badge,
       };
     }
+
+    // 2. Check exact match in MODEL_SPECS
     if (MODEL_SPECS[modelId]) {
       return MODEL_SPECS[modelId];
     }
+
+    // 3. Normalized fuzzy search in liveModels & MODEL_SPECS
+    const cleanId = modelId.toLowerCase().replace(/^(openai|anthropic|gemini|deepseek|mistral|xai|cohere|opencode|huggingface|openrouter)\//, "");
+    const fuzzyLive = liveModels.find((m) => m.id.toLowerCase().includes(cleanId) || cleanId.includes(m.id.toLowerCase().replace(/^[^\/]+\//, "")));
+    if (fuzzyLive) {
+      return {
+        name: fuzzyLive.name,
+        provider: fuzzyLive.provider,
+        isFree: fuzzyLive.is_free,
+        inputCost: `$${fuzzyLive.input_cost_per_1m.toFixed(fuzzyLive.input_cost_per_1m < 0.01 && fuzzyLive.input_cost_per_1m > 0 ? 4 : 2)} / 1M`,
+        outputCost: `$${fuzzyLive.output_cost_per_1m.toFixed(fuzzyLive.output_cost_per_1m < 0.01 && fuzzyLive.output_cost_per_1m > 0 ? 4 : 2)} / 1M`,
+        context: fuzzyLive.context_window,
+        badge: fuzzyLive.badge,
+      };
+    }
+
+    const fuzzySpecKey = Object.keys(MODEL_SPECS).find((k) => k.toLowerCase().includes(cleanId) || cleanId.includes(k.toLowerCase()));
+    if (fuzzySpecKey) {
+      return MODEL_SPECS[fuzzySpecKey];
+    }
+
+    // 4. Default Heuristic
     const isFree = modelId.includes(":free") || modelId.includes("opencode") || modelId.includes("local");
     return {
       name: modelId,
@@ -678,6 +715,12 @@ export default function MissionControlDashboard() {
         ? "OpenRouter"
         : modelId.startsWith("opencode/")
         ? "OpenCode"
+        : modelId.startsWith("openai/")
+        ? "OpenAI"
+        : modelId.startsWith("anthropic/")
+        ? "Anthropic"
+        : modelId.startsWith("gemini/")
+        ? "Google Gemini"
         : "Custom Engine",
       isFree: isFree,
       inputCost: isFree ? "$0.00 / 1M" : "Live Rate",
@@ -716,6 +759,17 @@ export default function MissionControlDashboard() {
       status: "idle",
     },
   ]);
+
+  const updateAgent = (index: number, field: keyof AgentDef, value: string) => {
+    setAgents((prev) => {
+      const next = [...prev];
+      if (next[index]) {
+        next[index] = { ...next[index], [field]: value };
+      }
+      return next;
+    });
+  };
+
 
   // Messages & Stream State
   const [messages, setMessages] = useState<Message[]>([
@@ -859,11 +913,7 @@ export default function MissionControlDashboard() {
     }
   };
 
-  const updateAgent = (index: number, field: keyof AgentDef, value: string) => {
-    const updated = [...agents];
-    updated[index] = { ...updated[index], [field]: value };
-    setAgents(updated);
-  };
+
 
   // Execution Dispatch
   const runPipeline = async (e: React.FormEvent) => {
@@ -1741,7 +1791,16 @@ export default function MissionControlDashboard() {
                               <input
                                 type="text"
                                 value={agent.model}
-                                onChange={(e) => updateAgent(index, "model", e.target.value)}
+                                onChange={(e) => {
+                                  const newModel = e.target.value;
+                                  setAgents((prev) => {
+                                    const next = [...prev];
+                                    if (next[index]) {
+                                      next[index] = { ...next[index], model: newModel };
+                                    }
+                                    return next;
+                                  });
+                                }}
                                 placeholder="e.g. openrouter/x-ai/grok-2"
                                 className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
                                   isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"
@@ -1752,11 +1811,15 @@ export default function MissionControlDashboard() {
                                 value={agent.model}
                                 onChange={(e) => {
                                   const newModel = e.target.value;
-                                  updateAgent(index, "model", newModel);
                                   const targetModel = liveModels.find((m) => m.id === newModel) || MODEL_SPECS[newModel];
-                                  if (targetModel) {
-                                    updateAgent(index, "provider", targetModel.provider);
-                                  }
+                                  const newProvider = targetModel?.provider || agent.provider;
+                                  setAgents((prev) => {
+                                    const next = [...prev];
+                                    if (next[index]) {
+                                      next[index] = { ...next[index], model: newModel, provider: newProvider };
+                                    }
+                                    return next;
+                                  });
                                 }}
                                 className={`w-full rounded-lg px-3 py-2 border focus:outline-none text-xs font-mono ${
                                   isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
@@ -1781,6 +1844,7 @@ export default function MissionControlDashboard() {
                               </select>
 
                             )}
+
                           </div>
 
                           <div>
