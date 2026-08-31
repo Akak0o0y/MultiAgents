@@ -1317,35 +1317,19 @@ export default function MissionControlDashboard() {
                 <div>
                   <h2 className="text-lg font-bold flex items-center gap-2">
                     <Key className={`w-5 h-5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
-                    Runtime API Key & OpenCode Vault
+                    Runtime API Key Vault
                   </h2>
-                  <p className="text-xs opacity-60 font-mono mt-1">Configure cloud aggregators, local OpenCode engine, and direct AI providers.</p>
+                  <p className="text-xs opacity-60 font-mono mt-1">Configure cloud aggregators, local model engines, and direct AI providers.</p>
                 </div>
-              </div>
-
-              {/* OpenCode Connection Bar */}
-              <div className={`p-4 rounded-xl border flex items-center justify-between ${isDark ? "bg-[#1e1e1e] border-emerald-500/30" : "bg-white border-[#E8E2D8]"}`}>
-                <div className="flex items-center gap-3 font-mono text-xs">
-                  <span className={`w-3 h-3 rounded-full ${opencodeOnline === true ? "bg-emerald-500 animate-pulse" : opencodeOnline === false ? "bg-rose-500" : "bg-amber-400"}`}></span>
-                  <div>
-                    <div className="font-bold">OpenCode API Engine</div>
-                    <div className="text-[11px] opacity-75">{opencodeOnline === true ? "Connected & Ready on " + (apiKeys.OPENCODE_API_ENDPOINT || "http://localhost:4096") : opencodeOnline === false ? "Server unreachable (Ensure 'opencode serve' is running)" : "Click probe to verify connection"}</div>
-                  </div>
-                </div>
-                <button
-                  onClick={testOpenCodeConnection}
-                  disabled={opencodeTesting}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all ${isDark ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 border border-emerald-500/40" : "bg-[#C86446]/10 text-[#C86446] hover:bg-[#C86446]/20 border border-[#C86446]/30"}`}
-                >
-                  {opencodeTesting ? "Probing..." : "Test OpenCode"}
-                </button>
               </div>
 
               <div className="space-y-4">
+
                 {[
-                  { id: "OPENCODE_API_KEY", label: "OpenCode API Key / Auth Token", placeholder: "opencode_...", desc: "Bearer token if your OpenCode daemon is password-protected or cloud-hosted." },
-                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode API Endpoint URL", placeholder: "http://localhost:4096/v1", desc: "Local or remote OpenCode headless server endpoint." },
                   { id: "OPENROUTER_API_KEY", label: "OpenRouter API Key (200+ Multi-Model Router)", placeholder: "sk-or-v1-...", desc: "Enables DeepSeek Coder, Llama 3.1 405B, Qwen 2.5 Coder, and Mistral via OpenRouter." },
+                  { id: "OPENCODE_API_KEY", label: "OpenCode API Key / Auth Token (Optional)", placeholder: "opencode_...", desc: "Bearer token if your OpenCode daemon is password-protected or cloud-hosted." },
+                  { id: "OPENCODE_API_ENDPOINT", label: "OpenCode API Endpoint URL", placeholder: "http://localhost:4096/v1", desc: "Local or remote OpenCode headless server endpoint." },
+
                   { id: "HUGGINGFACE_API_KEY", label: "Hugging Face Token (Local / Hub)", placeholder: "hf_...", desc: "Access to gated models and dedicated Hugging Face Inference Endpoints." },
                   { id: "HF_ENDPOINT_URL", label: "Local Hugging Face / vLLM Endpoint URL (100% Offline)", placeholder: "http://localhost:8080/v1", desc: "Point to your local vLLM, Text-Generation-Inference (TGI), or Ollama server." },
                   { id: "ANTHROPIC_API_KEY", label: "Anthropic API Key", placeholder: "sk-ant-...", desc: "Direct Claude 3.5 Sonnet & Claude 3.7 access." },
