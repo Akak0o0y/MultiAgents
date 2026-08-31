@@ -71,6 +71,83 @@ interface ModelPriceInfo {
 }
 
 const MODEL_SPECS: Record<string, ModelPriceInfo> = {
+  // OpenRouter Multi-Model Router (300+ models)
+  "openrouter/deepseek/deepseek-coder": {
+    name: "OpenRouter: DeepSeek Coder V2.5",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.14 / 1M",
+    outputCost: "$0.28 / 1M",
+    context: "128K",
+    badge: "$0.14 in / $0.28 out",
+  },
+  "openrouter/qwen/qwen-2.5-coder-32b-instruct": {
+    name: "OpenRouter: Qwen 2.5 Coder 32B",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.07 / 1M",
+    outputCost: "$0.14 / 1M",
+    context: "128K",
+    badge: "$0.07 in / $0.14 out",
+  },
+  "openrouter/meta-llama/llama-3.1-70b-instruct": {
+    name: "OpenRouter: Llama 3.1 70B",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$0.35 / 1M",
+    outputCost: "$0.40 / 1M",
+    context: "128K",
+    badge: "$0.35 in / $0.40 out",
+  },
+  "openrouter/meta-llama/llama-3.1-405b-instruct": {
+    name: "OpenRouter: Llama 3.1 405B Frontier",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$2.00 / 1M",
+    outputCost: "$2.00 / 1M",
+    context: "128K",
+    badge: "$2.00 in / $2.00 out",
+  },
+  "openrouter/anthropic/claude-3.5-sonnet": {
+    name: "OpenRouter: Claude 3.5 Sonnet",
+    provider: "OpenRouter Gateway",
+    isFree: false,
+    inputCost: "$3.00 / 1M",
+    outputCost: "$15.00 / 1M",
+    context: "200K",
+    badge: "$3.00 in / $15.00 out",
+  },
+
+  // Direct Commercial Providers
+  "claude-3-5-sonnet": {
+    name: "Direct: Anthropic Claude 3.5 Sonnet",
+    provider: "Anthropic Direct",
+    isFree: false,
+    inputCost: "$3.00 / 1M",
+    outputCost: "$15.00 / 1M",
+    context: "200K",
+    badge: "$3.00 in / $15.00 out",
+  },
+  "gpt-4o": {
+    name: "Direct: OpenAI GPT-4o",
+    provider: "OpenAI Direct",
+    isFree: false,
+    inputCost: "$2.50 / 1M",
+    outputCost: "$10.00 / 1M",
+    context: "128K",
+    badge: "$2.50 in / $10.00 out",
+  },
+  "gemini-1.5-flash": {
+    name: "Direct: Google Gemini 1.5 Flash",
+    provider: "Google AI Studio",
+    isFree: true,
+    inputCost: "$0.075 / 1M",
+    outputCost: "$0.30 / 1M",
+    context: "1,000,000",
+    badge: "FREE Tier Available",
+  },
+
+  // OpenCode Cloud & Local Server Models
   "opencode-headless": {
     name: "OpenCode: Headless Core",
     provider: "OpenCode Engine",
@@ -116,6 +193,8 @@ const MODEL_SPECS: Record<string, ModelPriceInfo> = {
     context: "64K",
     badge: "100% FREE ($0.00)",
   },
+
+  // Hugging Face & Local vLLM/Ollama
   "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct": {
     name: "HuggingFace: Qwen 2.5 Coder 7B",
     provider: "Local vLLM/Ollama",
@@ -143,79 +222,8 @@ const MODEL_SPECS: Record<string, ModelPriceInfo> = {
     context: "32K",
     badge: "100% FREE (Local)",
   },
-  "openrouter/deepseek/deepseek-coder": {
-    name: "OpenRouter: DeepSeek Coder V2.5",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.14 / 1M",
-    outputCost: "$0.28 / 1M",
-    context: "128K",
-    badge: "$0.14 in / $0.28 out",
-  },
-  "openrouter/qwen/qwen-2.5-coder-32b-instruct": {
-    name: "OpenRouter: Qwen 2.5 Coder 32B",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.07 / 1M",
-    outputCost: "$0.14 / 1M",
-    context: "128K",
-    badge: "$0.07 in / $0.14 out",
-  },
-  "openrouter/meta-llama/llama-3.1-70b-instruct": {
-    name: "OpenRouter: Llama 3.1 70B",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.35 / 1M",
-    outputCost: "$0.40 / 1M",
-    context: "128K",
-    badge: "$0.35 in / $0.40 out",
-  },
-  "openrouter/meta-llama/llama-3.1-405b-instruct": {
-    name: "OpenRouter: Llama 3.1 405B",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$2.00 / 1M",
-    context: "128K",
-    badge: "$2.00 in / $2.00 out",
-  },
-  "openrouter/anthropic/claude-3.5-sonnet": {
-    name: "OpenRouter: Claude 3.5 Sonnet",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "$3.00 in / $15.00 out",
-  },
-  "gemini-1.5-flash": {
-    name: "Direct: Google Gemini 1.5 Flash",
-    provider: "Google AI Studio",
-    isFree: true,
-    inputCost: "$0.075 / 1M",
-    outputCost: "$0.30 / 1M",
-    context: "1,000,000",
-    badge: "FREE Tier Available",
-  },
-  "claude-3-5-sonnet": {
-    name: "Direct: Anthropic Claude 3.5 Sonnet",
-    provider: "Anthropic Direct",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "$3.00 in / $15.00 out",
-  },
-  "gpt-4o": {
-    name: "Direct: OpenAI GPT-4o",
-    provider: "OpenAI Direct",
-    isFree: false,
-    inputCost: "$2.50 / 1M",
-    outputCost: "$10.00 / 1M",
-    context: "128K",
-    badge: "$2.50 in / $10.00 out",
-  },
 };
+
 
 interface LiveModel {
   id: string;
@@ -1404,12 +1412,24 @@ export default function MissionControlDashboard() {
                                   isDark ? "bg-[#181818] border-[#333333] text-white" : "bg-[#FAF8F5] border-[#E8E2D8] text-black"
                                 }`}
                               >
-                                {filteredModels.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    {m.name} [{m.badge}]
-                                  </option>
+                                {Object.entries(
+                                  filteredModels.reduce<Record<string, LiveModel[]>>((acc, m) => {
+                                    const grp = m.provider || "Other Models";
+                                    if (!acc[grp]) acc[grp] = [];
+                                    acc[grp].push(m);
+                                    return acc;
+                                  }, {})
+                                ).map(([groupName, groupModels]) => (
+                                  <optgroup key={groupName} label={`🔹 ${groupName} (${groupModels.length} Models)`}>
+                                    {groupModels.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.name} [{m.badge}]
+                                      </option>
+                                    ))}
+                                  </optgroup>
                                 ))}
                               </select>
+
                             )}
                           </div>
 
