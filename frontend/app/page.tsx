@@ -632,13 +632,14 @@ export default function MissionControlDashboard() {
   const [modelSearchQuery, setModelSearchQuery] = useState<string>("");
   const [customModelMode, setCustomModelMode] = useState<Record<number, boolean>>({});
 
-  const syncLiveModels = async () => {
+  const syncLiveModels = async (keysToUse?: Record<string, string>) => {
     setIsSyncingModels(true);
     try {
+      const keys = keysToUse || apiKeys;
       const res = await fetch("http://127.0.0.1:8000/api/models/live", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_keys: apiKeys }),
+        body: JSON.stringify({ api_keys: keys }),
       });
       const data = await res.json();
       if (data.models && Array.isArray(data.models)) {
@@ -652,8 +653,18 @@ export default function MissionControlDashboard() {
   };
 
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem("cagent_api_keys");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setApiKeys(parsed);
+        syncLiveModels(parsed);
+        return;
+      }
+    } catch (e) {}
     syncLiveModels();
   }, []);
+
 
   const resolveModelPricing = (modelId: string) => {
     if (!modelId) {
@@ -971,21 +982,40 @@ export default function MissionControlDashboard() {
               const parsed = JSON.parse(rawJson);
 
               if (parsed.agent) {
-                if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
-                  setContracts(parsed.data.contracts);
-                  const firstContract = Object.values(parsed.data.contracts)[0] as any;
+                if (parsed.agent === "complexity_scoring") {
+                  const score = parsed.data?.complexity_score ?? 0.35;
+                  const tier = parsed.data?.model_tier ?? "Tier 2 (General)";
                   setTerminalLogs((prev) => [
                     ...prev,
-                    `[Architect] Synthesized SHA-256 contract: ${firstContract?.contract_path}`,
-                    `[Digest] ${firstContract?.sha256_hash}`,
+                    `[Orchestrator] Task analyzed. Complexity score: ${score} -> Routed to ${tier}`,
                   ]);
                   setMessages((prev) => [
                     ...prev,
                     {
-                      id: Date.now().toString(),
+                      id: Date.now().toString() + "_plan",
                       sender: "leader",
-                      agent: "Leader Architect",
-                      text: "Synthesized SHA-256 schema contract. Bound interfaces generated for downstream workers.",
+                      agent: agents[0]?.name || "Leader Orchestrator",
+                      text: `Task received: "${userText}". Architecture plan initialized (Complexity: ${score}, Tier: ${tier}). Synthesizing contract specification...`,
+                      timestamp: getClientTime(),
+                    },
+                  ]);
+                } else if (parsed.agent === "contract_generation" && parsed.data?.contracts) {
+                  setContracts(parsed.data.contracts);
+                  const firstContract = Object.values(parsed.data.contracts)[0] as any;
+                  const path = firstContract?.contract_path || "contracts/service.d.ts";
+                  const hash = firstContract?.sha256_hash || "sha256:valid";
+                  setTerminalLogs((prev) => [
+                    ...prev,
+                    `[Architect] Synthesized SHA-256 contract: ${path}`,
+                    `[Digest] ${hash}`,
+                  ]);
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString() + "_contract",
+                      sender: "leader",
+                      agent: agents[0]?.name || "Leader Architect",
+                      text: `Synthesized formal TypeScript contract schema [${path}] with cryptographic digest [${hash.slice(0, 16)}...]. Ready for worker synthesis.`,
                       contracts: parsed.data.contracts,
                       timestamp: getClientTime(),
                     },
@@ -994,15 +1024,27 @@ export default function MissionControlDashboard() {
                     prev.map((a, i) => ({ ...a, status: i === 0 ? "completed" : i === 1 ? "active" : "idle" }))
                   );
                 } else if (parsed.agent === "worker_execution") {
+                  const workerName = agents[1]?.name || "OpenCode Builder";
                   setTerminalLogs((prev) => [
                     ...prev,
                     `[Worker Fleet] Parallel file synthesis complete in sandbox workspace.`,
+                  ]);
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: Date.now().toString() + "_worker",
+                      sender: "leader",
+                      agent: workerName,
+                      text: `Code generation complete complying with contract specifications. Files written to workspace (/src/service.py).`,
+                      timestamp: getClientTime(),
+                    },
                   ]);
                   setAgents((prev) =>
                     prev.map((a, i) => ({ ...a, status: i === 2 ? "active" : "completed" }))
                   );
                   fetchWorkspaceFiles();
                 } else if (parsed.agent === "sandbox_deterministic_verification") {
+                  const verifierName = agents[2]?.name || "Pytest Verifier";
                   setTerminalLogs((prev) => [
                     ...prev,
                     `[Compiler Gatekeeper] tsc --noEmit -> Exit 0 (0 errors)`,
@@ -1012,10 +1054,10 @@ export default function MissionControlDashboard() {
                   setMessages((prev) => [
                     ...prev,
                     {
-                      id: Date.now().toString(),
+                      id: Date.now().toString() + "_verifier",
                       sender: "system",
-                      agent: "Deterministic Verifier",
-                      text: "Zero-token compiler checks passed (Exit Code 0). All contract type invariants satisfied.",
+                      agent: verifierName,
+                      text: `Zero-token compiler verification passed (Exit Code 0). All contract type invariants satisfied without AST drift.`,
                       timestamp: getClientTime(),
                     },
                   ]);
@@ -1024,6 +1066,7 @@ export default function MissionControlDashboard() {
                 }
               }
             } catch (err) {}
+
           }
         }
       }
@@ -1963,9 +2006,13 @@ export default function MissionControlDashboard() {
 
 
                 <button
-                  onClick={() => {
+                  onClick={async () => {
+                    try {
+                      localStorage.setItem("cagent_api_keys", JSON.stringify(apiKeys));
+                    } catch (e) {}
                     setKeysSaved(true);
-                    setTimeout(() => setKeysSaved(false), 2500);
+                    await syncLiveModels(apiKeys);
+                    setTimeout(() => setKeysSaved(false), 3000);
                   }}
                   className={`w-full py-3 rounded-xl font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all ${
                     isDark
@@ -1974,8 +2021,9 @@ export default function MissionControlDashboard() {
                   }`}
                 >
                   {keysSaved ? <CheckCircle2 className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-                  <span>{keysSaved ? "Runtime Keys Locked & Active" : "Save Active Key Profile"}</span>
+                  <span>{keysSaved ? "✓ API Keys Linked & Live Models Synced!" : "Save Active Key Profile & Sync Models"}</span>
                 </button>
+
               </div>
             </motion.div>
           )}

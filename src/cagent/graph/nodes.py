@@ -33,7 +33,6 @@ def calculate_sha256(content: str) -> str:
 
 def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
     """Universal LLM router supporting:
-
     - OpenCode API: "opencode/deepseek-coder", "opencode/qwen-2.5-coder-32b", "opencode/claude-3-5-sonnet", "opencode/build-agent"
     - OpenRouter: "openrouter/meta-llama/llama-3.1-70b-instruct", "openrouter/deepseek/deepseek-coder"
     - HuggingFace Local / TGI: "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct"
@@ -63,12 +62,67 @@ def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
         kwargs["custom_llm_provider"] = "openai"
 
     # 2. Hugging Face Local / TGI Routing
-    elif "huggingface" in model_id and os.getenv("HF_ENDPOINT_URL"):
-        kwargs["model"] = model_id
-        kwargs["api_base"] = os.getenv("HF_ENDPOINT_URL")
-        kwargs["api_key"] = os.getenv("HUGGINGFACE_API_KEY", os.getenv("HF_TOKEN", "dummy_key"))
+    elif "huggingface" in model_id:
+        if os.getenv("HF_ENDPOINT_URL"):
+            kwargs["model"] = model_id
+            kwargs["api_base"] = os.getenv("HF_ENDPOINT_URL")
+            kwargs["api_key"] = os.getenv("HUGGINGFACE_API_KEY", os.getenv("HF_TOKEN", "dummy_key"))
+        else:
+            kwargs["model"] = model_id
+            if os.getenv("HUGGINGFACE_API_KEY"):
+                kwargs["api_key"] = os.getenv("HUGGINGFACE_API_KEY")
 
-    # 3. OpenRouter / Direct Providers
+    # 3. OpenRouter Gateway
+    elif model_id.startswith("openrouter/"):
+        kwargs["model"] = model_id
+        if os.getenv("OPENROUTER_API_KEY"):
+            kwargs["api_key"] = os.getenv("OPENROUTER_API_KEY")
+
+    # 4. Anthropic Claude
+    elif model_id.startswith("anthropic/") or "claude" in model_id:
+        norm_model = model_id if model_id.startswith("anthropic/") else f"anthropic/{model_id}"
+        kwargs["model"] = norm_model
+        if os.getenv("ANTHROPIC_API_KEY"):
+            kwargs["api_key"] = os.getenv("ANTHROPIC_API_KEY")
+
+    # 5. Google Gemini
+    elif model_id.startswith("gemini/") or "gemini" in model_id:
+        norm_model = model_id if model_id.startswith("gemini/") else f"gemini/{model_id}"
+        kwargs["model"] = norm_model
+        if os.getenv("GEMINI_API_KEY"):
+            kwargs["api_key"] = os.getenv("GEMINI_API_KEY")
+
+    # 6. OpenAI GPT / o1
+    elif model_id.startswith("openai/") or model_id.startswith("gpt-") or model_id.startswith("o1") or model_id.startswith("o3"):
+        norm_model = model_id if model_id.startswith("openai/") else f"openai/{model_id}"
+        kwargs["model"] = norm_model
+        if os.getenv("OPENAI_API_KEY"):
+            kwargs["api_key"] = os.getenv("OPENAI_API_KEY")
+
+    # 7. DeepSeek Direct
+    elif model_id.startswith("deepseek/"):
+        kwargs["model"] = model_id
+        if os.getenv("DEEPSEEK_API_KEY"):
+            kwargs["api_key"] = os.getenv("DEEPSEEK_API_KEY")
+
+    # 8. Mistral AI Direct
+    elif model_id.startswith("mistral/"):
+        kwargs["model"] = model_id
+        if os.getenv("MISTRAL_API_KEY"):
+            kwargs["api_key"] = os.getenv("MISTRAL_API_KEY")
+
+    # 9. xAI Grok
+    elif model_id.startswith("xai/"):
+        kwargs["model"] = model_id
+        if os.getenv("XAI_API_KEY"):
+            kwargs["api_key"] = os.getenv("XAI_API_KEY")
+
+    # 10. Cohere Direct
+    elif model_id.startswith("cohere/"):
+        kwargs["model"] = model_id
+        if os.getenv("COHERE_API_KEY"):
+            kwargs["api_key"] = os.getenv("COHERE_API_KEY")
+
     else:
         kwargs["model"] = model_id
 
@@ -77,7 +131,6 @@ def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
         return response.choices[0].message.content or ""
     except Exception as e:
         return f"# [OpenCode/LLM Synthesis Fallback]\n# Target: {model_id}\n# Info: {str(e)}\n"
-
 
 
 
@@ -133,41 +186,17 @@ def _call_llm(
     model: Optional[str] = None,
     temperature: float = 0.2,
 ) -> str:
-    """Execute LLM call via LiteLLM with graceful fallback for testing/offline environments."""
-    selected_model = model or os.getenv("CAGENT_LEADER_MODEL", "gpt-4o")
-
-    # Check for API keys
-    has_api_key = any(
-        os.getenv(k)
-        for k in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LITELLM_API_KEY"]
-    )
-
-    if not has_api_key or litellm is None:
-        # Provide deterministic mock synthesis for test/offline harnesses
-        if "leader architect" in system_prompt.lower() or "synthesizer" in system_prompt.lower():
-            return _mock_contract_response(prompt)
-        elif "decomposer" in system_prompt.lower() or "break down" in system_prompt.lower():
-            return _mock_task_decomposition(prompt)
-        else:
-            return _mock_worker_code(prompt)
-
-    try:
-        response = litellm.completion(
-            model=selected_model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=temperature,
-        )
-        return response.choices[0].message.content
-    except Exception:
-        # Fallback to deterministic template if remote provider fails
+    """Execute LLM call via universal router with fallback."""
+    selected_model = model or os.getenv("CAGENT_LEADER_MODEL", "gemini/gemini-1.5-flash")
+    result = call_agent_llm(selected_model, system_prompt, prompt)
+    if result.startswith("# [OpenCode/LLM Synthesis Fallback]") or not result.strip():
         if "leader architect" in system_prompt.lower() or "synthesizer" in system_prompt.lower():
             return _mock_contract_response(prompt)
         elif "decomposer" in system_prompt.lower() or "break down" in system_prompt.lower():
             return _mock_task_decomposition(prompt)
         return _mock_worker_code(prompt)
+    return result
+
 
 
 def _mock_contract_response(prompt: str) -> str:
