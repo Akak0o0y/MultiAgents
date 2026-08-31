@@ -369,13 +369,18 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
     config = {"configurable": {"thread_id": thread_id, "sandbox": sandbox}}
 
     NODE_NAME_MAP = {
-        "task_decomposer_node": "complexity_scoring",
+        "complexity_scorer": "complexity_scoring",
+        "task_decomposer": "task_decomposition",
+        "task_decomposer_node": "task_decomposition",
+        "contract_synthesizer": "contract_generation",
         "contract_synthesizer_node": "contract_generation",
         "worker_node": "worker_execution",
         "verifier_node": "sandbox_deterministic_verification",
         "refactor_node": "refactor_loop",
+        "human_in_the_loop": "human_in_the_loop",
         "finalize_node": "pipeline_completion",
     }
+
 
     async def event_generator() -> AsyncGenerator[str, None]:
         try:

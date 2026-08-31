@@ -1,24 +1,25 @@
 /**
- * @contract MultiAgents Authentication & User Management Specification
+ * @contract MultiAgents Enterprise Service Specification
  * @version 1.0.0
  */
 
-export interface IUserCredentials {
-  username: string;
-  passwordHash: string;
-  email?: string;
+export interface IServiceRequest {
+  id: string;
+  action: string;
+  payload: Record<string, unknown>;
+  timestamp: number;
 }
 
-export interface IAuthTokenResponse {
-  accessToken: string;
-  tokenType: "Bearer";
-  expiresIn: number;
-  refreshToken?: string;
-  userId: string;
+export interface IServiceResponse {
+  success: boolean;
+  code: number;
+  data: Record<string, unknown>;
+  error?: string;
+  executionTimeMs: number;
 }
 
-export interface IAuthServiceContract {
-  authenticate(credentials: IUserCredentials): Promise<IAuthTokenResponse>;
-  validateToken(token: string): boolean;
-  revokeToken(token: string): Promise<boolean>;
+export interface IContractHandler {
+  process(req: IServiceRequest): Promise<IServiceResponse>;
+  validate(payload: Record<string, unknown>): boolean;
+  healthCheck(): { status: "healthy"; version: string };
 }

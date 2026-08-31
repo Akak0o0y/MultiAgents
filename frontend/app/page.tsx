@@ -1091,33 +1091,51 @@ export default function MissionControlDashboard() {
                   ]);
                   setAgents((prev) =>
                     prev.map((a, i) => ({ ...a, status: i === 0 ? "completed" : i === 1 ? "active" : "idle" }))
-                  );
-                } else if ((agentKey.includes("worker") || agentKey.includes("task")) && !processedStages.has("worker")) {
+                } else if (
+                  (agentKey.includes("worker") || agentKey === "worker_execution" || agentKey === "worker_node") &&
+                  !processedStages.has("worker")
+                ) {
                   processedStages.add("worker");
                   const workerName = agents[1]?.name || "OpenCode Builder";
-                  const codeSnippet = parsed.data?.code_content || "";
                   const targetFile = parsed.data?.file_path || "src/service.py";
+                  const codeSnippet = parsed.data?.code_content || "";
                   setTerminalLogs((prev) => [
                     ...prev,
                     `[Worker Fleet] Parallel file synthesis complete in sandbox workspace (${targetFile}).`,
                   ]);
-                  setMessages((prev) => [
-                    ...prev,
-                    {
-                      id: Date.now().toString() + "_worker",
-                      sender: "leader",
-                      agent: workerName,
-                      text: `Code generation complete complying with contract specifications. Synthesized implementation written to \`${targetFile}\`.`,
-                      codeSnippet: codeSnippet || undefined,
-                      filePath: targetFile,
-                      timestamp: getClientTime(),
-                    },
-                  ]);
+
+                  const addWorkerMessage = (code: string) => {
+                    setMessages((prev) => [
+                      ...prev,
+                      {
+                        id: Date.now().toString() + "_worker",
+                        sender: "leader",
+                        agent: workerName,
+                        text: `Code generation complete complying with contract specifications. Synthesized implementation written to \`${targetFile}\`.`,
+                        codeSnippet: code || undefined,
+                        filePath: targetFile,
+                        timestamp: getClientTime(),
+                      },
+                    ]);
+                  };
+
+                  if (codeSnippet) {
+                    addWorkerMessage(codeSnippet);
+                  } else {
+                    fetch(
+                      `http://localhost:8000/api/workspace/file?path=${encodeURIComponent(targetFile)}&workspace_path=${encodeURIComponent(workspacePath)}&thread_id=cagent_session_live`
+                    )
+                      .then((r) => r.json())
+                      .then((d) => addWorkerMessage(d.content || ""))
+                      .catch(() => addWorkerMessage(""));
+                  }
+
                   setAgents((prev) =>
                     prev.map((a, i) => ({ ...a, status: i === 2 ? "active" : "completed" }))
                   );
                   fetchWorkspaceFiles();
                 } else if ((agentKey.includes("verif") || agentKey.includes("check")) && !processedStages.has("verifier")) {
+
                   processedStages.add("verifier");
                   const verifierName = agents[2]?.name || "Pytest Verifier";
                   setTerminalLogs((prev) => [
