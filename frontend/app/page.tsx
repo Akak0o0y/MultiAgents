@@ -27,7 +27,10 @@ import {
   Sun,
   Moon,
   FolderOpen,
+  Users,
+  Search,
 } from "lucide-react";
+
 import { AmbientOrbs } from "../components/AmbientOrbs";
 import { AnimatedBeam } from "../components/AnimatedBeam";
 
