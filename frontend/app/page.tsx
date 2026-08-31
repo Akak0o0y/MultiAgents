@@ -628,12 +628,19 @@ export default function MissionControlDashboard() {
 
   const [keysSaved, setKeysSaved] = useState(false);
 
+  // Target Workspace Directory Configuration
+  const [workspacePath, setWorkspacePath] = useState<string>("./workspace");
+  const [workspaceAbsPath, setWorkspaceAbsPath] = useState<string>("");
+  const [isEditingWorkspacePath, setIsEditingWorkspacePath] = useState<boolean>(false);
+  const [copiedPath, setCopiedPath] = useState<boolean>(false);
+
   const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
 
   const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [modelSearchQuery, setModelSearchQuery] = useState<string>("");
   const [customModelMode, setCustomModelMode] = useState<Record<number, boolean>>({});
+
 
   const syncLiveModels = async (keysToUse?: Record<string, string>) => {
     setIsSyncingModels(true);
@@ -843,23 +850,31 @@ export default function MissionControlDashboard() {
     return new Date().toLocaleTimeString("en-US", { hour12: false });
   };
 
-  const fetchWorkspaceFiles = async () => {
+  const fetchWorkspaceFiles = async (customWs?: string) => {
     try {
-      const res = await fetch("http://localhost:8000/api/workspace/files?thread_id=cagent_session_live");
+      const ws = customWs || workspacePath;
+      const res = await fetch(
+        `http://localhost:8000/api/workspace/files?workspace_path=${encodeURIComponent(ws)}&thread_id=cagent_session_live`
+      );
       const data = await res.json();
-      if (data.files && data.files.length > 0) setFiles(data.files);
+      if (data.files && data.files.length > 0) {
+        setFiles(data.files);
+        if (data.absolute_path) setWorkspaceAbsPath(data.absolute_path);
+      }
     } catch (e) {
       console.warn("Using local workspace buffer");
     }
   };
 
-  const fetchFileContent = async (filePath: string) => {
+  const fetchFileContent = async (filePath: string, customWs?: string) => {
     try {
+      const ws = customWs || workspacePath;
       const res = await fetch(
-        `http://localhost:8000/api/workspace/file?path=${encodeURIComponent(filePath)}&thread_id=cagent_session_live`
+        `http://localhost:8000/api/workspace/file?path=${encodeURIComponent(filePath)}&workspace_path=${encodeURIComponent(ws)}&thread_id=cagent_session_live`
       );
       const data = await res.json();
       setEditorContent(data.content || "");
+      if (data.absolute_path) setWorkspaceAbsPath(data.absolute_path);
     } catch (e) {
       console.warn("Could not fetch file content");
     }
@@ -882,7 +897,7 @@ export default function MissionControlDashboard() {
         setFileSaveSuccess(true);
         setTerminalLogs((prev) => [
           ...prev,
-          `[Monaco Editor] Saved changes to ${selectedFilePath} directly inside Sandbox.`,
+          `[Monaco Editor] Saved changes to ${selectedFilePath} directly inside ${workspacePath}.`,
         ]);
         setTimeout(() => setFileSaveSuccess(false), 2000);
       }
@@ -955,7 +970,7 @@ export default function MissionControlDashboard() {
       setAgents((prev) => prev.map((a, i) => ({ ...a, status: i === 0 ? "active" : "idle" })));
       setTerminalLogs((prev) => [
         ...prev,
-        `[Pipeline Start] Dispatching task with ${agents.length} active agent personas...`,
+        `[Pipeline Start] Dispatching task with ${agents.length} active agent personas to workspace '${workspacePath}'...`,
       ]);
     }
 
@@ -966,12 +981,14 @@ export default function MissionControlDashboard() {
         body: JSON.stringify({
           thread_id: "cagent_session_live",
           message: userText,
+          workspace_path: workspacePath,
           api_keys: apiKeys,
           agent_fleet: agents,
           prefer_cloud_sandbox: Boolean(apiKeys.E2B_API_KEY),
           mode: mode,
         }),
       });
+
 
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();
@@ -1267,8 +1284,59 @@ export default function MissionControlDashboard() {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Target Workspace Selector */}
+            <div
+              className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono transition-all ${
+                isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+              }`}
+            >
+              <FolderOpen className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              {isEditingWorkspacePath ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={workspacePath}
+                    onChange={(e) => setWorkspacePath(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        setIsEditingWorkspacePath(false);
+                        fetchWorkspaceFiles(workspacePath);
+                      }
+                    }}
+                    placeholder="./workspace"
+                    className={`w-36 bg-transparent text-xs font-mono focus:outline-none border-b ${
+                      isDark ? "border-emerald-500 text-emerald-300" : "border-[#C86446] text-[#C86446]"
+                    }`}
+                    autoFocus
+                  />
+                  <button
+                    onClick={() => {
+                      setIsEditingWorkspacePath(false);
+                      fetchWorkspaceFiles(workspacePath);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      isDark ? "bg-emerald-500 text-slate-950" : "bg-[#C86446] text-white"
+                    }`}
+                  >
+                    Set
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setIsEditingWorkspacePath(true)}
+                  title="Click to change target folder where agents generate code"
+                  className="flex items-center gap-1.5 hover:opacity-100 opacity-80"
+                >
+                  <span className="text-[11px] opacity-60">Target Dir:</span>
+                  <span className={`font-bold ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>{workspacePath}</span>
+                  <span className="text-[10px] opacity-50 underline">(change)</span>
+                </button>
+              )}
+            </div>
+
             <button
               onClick={() => setActiveTab("fleet")}
+
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
                 isDark
                   ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
@@ -1646,17 +1714,83 @@ export default function MissionControlDashboard() {
                 </div>
 
                 <div
-                  className={`p-3 rounded-xl text-[11px] font-mono border ${
+                  className={`p-3 rounded-xl text-[11px] font-mono border space-y-2 ${
                     isDark ? "bg-[#1e1e1e] border-[#333333]" : "bg-white border-[#E8E2D8]"
                   }`}
                 >
-                  <div className="font-bold mb-1 flex items-center gap-1.5">
-                    <FolderOpen className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
-                    <span>Sandbox Mount</span>
+                  <div className="font-bold flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <FolderOpen className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                      <span>Target Folder</span>
+                    </div>
+                    <span className="text-[10px] opacity-60 font-normal">{files.length} files</span>
                   </div>
-                  <span>/workspace (Isolated Docker)</span>
+
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={workspacePath}
+                      onChange={(e) => setWorkspacePath(e.target.value)}
+                      placeholder="./workspace"
+                      className={`flex-1 px-2 py-1 rounded text-[11px] font-mono border focus:outline-none ${
+                        isDark ? "bg-[#121212] border-[#333333] text-emerald-300" : "bg-[#FAF8F5] border-[#E8E2D8] text-[#C86446]"
+                      }`}
+                    />
+                    <button
+                      onClick={() => fetchWorkspaceFiles(workspacePath)}
+                      className={`px-2 py-1 rounded text-[10px] font-bold ${
+                        isDark ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950" : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                      }`}
+                    >
+                      Load
+                    </button>
+                  </div>
+
+                  {/* Preset Buttons */}
+                  <div className="flex items-center gap-1 pt-1">
+                    {["./workspace", "./workspace_demo", "./src"].map((preset) => (
+                      <button
+                        key={preset}
+                        onClick={() => {
+                          setWorkspacePath(preset);
+                          fetchWorkspaceFiles(preset);
+                        }}
+                        className={`text-[9px] px-1.5 py-0.5 rounded border transition-all ${
+                          workspacePath === preset
+                            ? isDark
+                              ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-400 font-bold"
+                              : "bg-[#C86446]/20 border-[#C86446]/50 text-[#C86446] font-bold"
+                            : "opacity-60 hover:opacity-100 border-inherit"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Absolute Path & Copy */}
+                  {workspaceAbsPath && (
+                    <div className="pt-1.5 border-t border-inherit">
+                      <div className="text-[9px] opacity-60 mb-0.5">Absolute Path on Disk:</div>
+                      <div className="flex items-center justify-between gap-1 text-[10px] p-1.5 rounded bg-black/20 overflow-hidden">
+                        <span className="truncate max-w-[150px] opacity-80" title={workspaceAbsPath}>{workspaceAbsPath}</span>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(workspaceAbsPath);
+                            setCopiedPath(true);
+                            setTimeout(() => setCopiedPath(false), 2000);
+                          }}
+                          className="hover:opacity-100 opacity-70 flex-shrink-0"
+                          title="Copy full path to clipboard"
+                        >
+                          {copiedPath ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
+
 
               {/* Monaco Editor */}
               <div className="flex-1 flex flex-col">

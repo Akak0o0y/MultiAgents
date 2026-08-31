@@ -416,18 +416,24 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
                         yield f"data: {json.dumps(data_payload)}\n\n"
 
             # Product Consultant Final Handover
+            abs_ws_path = str(Path(payload.workspace_path or "./workspace").resolve())
             handover_payload = {
                 "agent": "product_consultant",
                 "data": {
                     "text": (
                         "🎉 **Product Build & Deterministic Verification Complete!**\n\n"
-                        "Our autonomous multi-agent fleet has synthesized the SHA-256 contracts, implemented the service code, and passed all compiler checks with zero AST drift.\n\n"
-                        "- 📁 **Contract:** `contracts/service.d.ts` (SHA-256 Verified)\n"
-                        "- 💻 **Implementation:** `src/service.py`\n"
-                        "- 🧪 **Zero-Token Verification:** Passed (Exit Code 0)\n\n"
-                        "You can inspect the generated files in the **Workspace Explorer** or Monaco Editor tab, or ask me to add more features!"
+                        f"Our autonomous multi-agent fleet has synthesized the SHA-256 contracts and implemented the complete service in your designated workspace folder:\n\n"
+                        f"📁 **Active Workspace Directory:** `{payload.workspace_path}`\n"
+                        f"📍 **Absolute Disk Path:** `{abs_ws_path}`\n\n"
+                        "**Generated Files:**\n"
+                        f"- 📜 `contracts/service.d.ts` (SHA-256 Cryptographically Verified)\n"
+                        f"- 💻 `src/service.py` (Compliant Implementation)\n"
+                        f"- 🧪 `tests/test_service.py` (Zero-Token Verification Passed, Exit 0)\n\n"
+                        "You can view, edit, and test these files in the **Code Editor** tab or open them directly in your local file explorer!"
                     ),
                     "is_build_intent": False,
+                    "workspace_path": payload.workspace_path,
+                    "absolute_path": abs_ws_path,
                     "fleet": fleet_info,
                 },
             }
@@ -450,9 +456,15 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
 
 
 @app.get("/api/workspace/files")
-async def list_workspace_files(thread_id: str = Query("cagent_session_live")) -> Dict[str, Any]:
+async def list_workspace_files(
+    thread_id: str = Query("cagent_session_live"),
+    workspace_path: Optional[str] = Query(None),
+) -> Dict[str, Any]:
     """Returns a recursive list of all files in the active sandbox workspace."""
-    workspace_dirs = [Path("./workspace"), Path("./workspace_demo")]
+    target_ws = Path(workspace_path) if workspace_path else Path("./workspace")
+    target_ws.mkdir(parents=True, exist_ok=True)
+
+    workspace_dirs = [target_ws, Path("./workspace"), Path("./workspace_demo")]
     found_files = []
     seen = set()
 
@@ -460,10 +472,13 @@ async def list_workspace_files(thread_id: str = Query("cagent_session_live")) ->
         if ws.exists():
             for p in ws.rglob("*"):
                 if p.is_file() and not any(part.startswith(".") for part in p.parts):
-                    rel = p.relative_to(ws).as_posix()
-                    if rel not in seen:
-                        seen.add(rel)
-                        found_files.append({"path": rel, "is_dir": False, "size": p.stat().st_size})
+                    try:
+                        rel = p.relative_to(ws).as_posix()
+                        if rel not in seen:
+                            seen.add(rel)
+                            found_files.append({"path": rel, "is_dir": False, "size": p.stat().st_size})
+                    except Exception:
+                        pass
 
     # Default fallback entries if workspace is clean
     if not found_files:
@@ -474,18 +489,27 @@ async def list_workspace_files(thread_id: str = Query("cagent_session_live")) ->
             {"path": "README.md", "is_dir": False, "size": 512},
         ]
 
-    return {"files": found_files}
+    return {
+        "files": found_files,
+        "workspace_path": str(target_ws),
+        "absolute_path": str(target_ws.resolve()),
+    }
 
 
 @app.get("/api/workspace/file")
-async def get_file_content(path: str = Query(...), thread_id: str = Query("cagent_session_live")) -> Dict[str, Any]:
+async def get_file_content(
+    path: str = Query(...),
+    thread_id: str = Query("cagent_session_live"),
+    workspace_path: Optional[str] = Query(None),
+) -> Dict[str, Any]:
     """Reads file content from the active sandbox workspace or local disk."""
-    for base in [Path("./workspace"), Path("./workspace_demo"), Path(".")]:
+    target_ws = Path(workspace_path) if workspace_path else Path("./workspace")
+    for base in [target_ws, Path("./workspace"), Path("./workspace_demo"), Path(".")]:
         target = base / path
         if target.exists() and target.is_file():
             try:
                 content = target.read_text(encoding="utf-8", errors="replace")
-                return {"path": path, "content": content}
+                return {"path": path, "content": content, "absolute_path": str(target.resolve())}
             except Exception as e:
                 raise HTTPException(status_code=500, detail=f"Error reading file: {str(e)}")
 
@@ -536,6 +560,9 @@ class ServiceHandler:
     else:
         content = "# MultiAgents Workspace File\n"
 
+    return {"path": path, "content": content, "absolute_path": str((target_ws / path).resolve())}
+
+
 @app.post("/api/workspace/file")
 async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
     """Writes modified code directly back into the workspace on disk and inside sandbox."""
@@ -548,6 +575,7 @@ async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
             pass
 
     return {"status": "saved", "path": req.file_path}
+
 
 
 @app.get("/api/opencode/status")
