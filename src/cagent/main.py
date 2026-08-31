@@ -700,10 +700,10 @@ async def get_models_catalog(provider: Optional[str] = None) -> Dict[str, Any]:
 
 @app.post("/api/models/live")
 async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
-    """Dynamically query model endpoints (OpenRouter, OpenCode Cloud & Local, OpenAI) for live model lists, pricing, and context limits."""
+    """Dynamically query live endpoints across ALL providers (OpenRouter, OpenCode Cloud & Local, OpenAI, Google Gemini, Hugging Face Hub)."""
     results: List[Dict[str, Any]] = []
 
-    # 1. Fetch live OpenRouter models (over 200+ models with exact pricing)
+    # 1. Fetch live OpenRouter models (over 300+ models with exact pricing)
     openrouter_key = payload.api_keys.get("OPENROUTER_API_KEY") or os.getenv("OPENROUTER_API_KEY")
     try:
         import httpx
@@ -737,7 +737,7 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # 2. Fetch live OpenCode models (Cloud or Local server)
+    # 2. Fetch live OpenCode models (Cloud API or Local server)
     opencode_endpoint = payload.api_keys.get("OPENCODE_API_ENDPOINT") or os.getenv("OPENCODE_API_ENDPOINT", "http://localhost:4096/v1")
     opencode_key = payload.api_keys.get("OPENCODE_API_KEY") or os.getenv("OPENCODE_API_KEY")
     try:
@@ -770,7 +770,94 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # 3. Merge baseline catalog if dynamic query returns a partial list
+    # 3. Fetch live OpenAI models (when OPENAI_API_KEY is supplied)
+    openai_key = payload.api_keys.get("OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY")
+    if openai_key and openai_key.startswith("sk-"):
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                resp = await client.get(
+                    "https://api.openai.com/v1/models",
+                    headers={"Authorization": f"Bearer {openai_key}"},
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    for m in data.get("data", []):
+                        m_id = m.get("id", "")
+                        if any(k in m_id for k in ["gpt", "o1", "o3", "chatgpt"]):
+                            results.append({
+                                "id": f"openai/{m_id}",
+                                "name": f"OpenAI: {m_id}",
+                                "provider": "OpenAI",
+                                "is_free": False,
+                                "input_cost_per_1m": 2.50 if "gpt-4o" in m_id else 0.15 if "mini" in m_id else 5.00,
+                                "output_cost_per_1m": 10.00 if "gpt-4o" in m_id else 0.60 if "mini" in m_id else 15.00,
+                                "context_window": "128K" if "4o" in m_id else "200K",
+                                "badge": "OpenAI Direct",
+                                "description": f"OpenAI live model: {m_id}",
+                            })
+        except Exception:
+            pass
+
+    # 4. Fetch live Google Gemini models (when GEMINI_API_KEY is supplied)
+    gemini_key = payload.api_keys.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY")
+    if gemini_key:
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                resp = await client.get(
+                    f"https://generativelanguage.googleapis.com/v1beta/models?key={gemini_key}"
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    for m in data.get("models", []):
+                        raw_name = m.get("name", "").replace("models/", "")
+                        if "gemini" in raw_name:
+                            is_flash = "flash" in raw_name
+                            results.append({
+                                "id": f"gemini/{raw_name}",
+                                "name": f"Google Gemini: {m.get('displayName') or raw_name}",
+                                "provider": "Google Gemini",
+                                "is_free": True,  # Free Tier available
+                                "input_cost_per_1m": 0.075 if is_flash else 1.25,
+                                "output_cost_per_1m": 0.30 if is_flash else 5.00,
+                                "context_window": "1,000,000" if is_flash else "2,000,000",
+                                "badge": "FREE Tier Available",
+                                "description": m.get("description", "Google Gemini frontier multimodal model."),
+                            })
+        except Exception:
+            pass
+
+    # 5. Fetch live Hugging Face Hub trending open-source coding models
+    try:
+        import httpx
+        hf_key = payload.api_keys.get("HUGGINGFACE_API_KEY") or os.getenv("HUGGINGFACE_API_KEY")
+        headers = {"Authorization": f"Bearer {hf_key}"} if hf_key else {}
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(
+                "https://huggingface.co/api/models?pipeline_tag=text-generation&sort=downloads&direction=-1&limit=20",
+                headers=headers,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                for m in data:
+                    model_id = m.get("id", "")
+                    if any(k in model_id.lower() for k in ["coder", "qwen", "llama", "deepseek", "mistral", "starcoder"]):
+                        results.append({
+                            "id": f"huggingface/{model_id}",
+                            "name": f"HuggingFace: {model_id}",
+                            "provider": "Hugging Face Hub",
+                            "is_free": True,
+                            "input_cost_per_1m": 0.0,
+                            "output_cost_per_1m": 0.0,
+                            "context_window": "32K - 128K",
+                            "badge": "100% FREE (Open Weights)",
+                            "description": f"Hugging Face Hub model: {model_id}",
+                        })
+    except Exception:
+        pass
+
+    # 6. Merge baseline catalog defaults for instant availability
     existing_ids = {m["id"] for m in results}
     for default_m in MODEL_PRICING_CATALOG:
         if default_m["id"] not in existing_ids:
@@ -780,6 +867,7 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
         results = [m for m in results if payload.provider_filter.lower() in m["provider"].lower()]
 
     return {"status": "ok", "total": len(results), "models": results}
+
 
 
 
