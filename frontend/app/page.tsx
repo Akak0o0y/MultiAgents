@@ -217,6 +217,30 @@ const MODEL_SPECS: Record<string, ModelPriceInfo> = {
   },
 };
 
+interface LiveModel {
+  id: string;
+  name: string;
+  provider: string;
+  is_free: boolean;
+  input_cost_per_1m: number;
+  output_cost_per_1m: number;
+  context_window: string;
+  badge: string;
+  description: string;
+}
+
+const DEFAULT_MODELS_FALLBACK: LiveModel[] = Object.entries(MODEL_SPECS).map(([id, info]) => ({
+  id,
+  name: info.name,
+  provider: info.provider,
+  is_free: info.isFree,
+  input_cost_per_1m: info.isFree ? 0.0 : 1.0,
+  output_cost_per_1m: info.isFree ? 0.0 : 2.0,
+  context_window: info.context,
+  badge: info.badge,
+  description: info.name,
+}));
+
 export default function MissionControlDashboard() {
 
   const [mounted, setMounted] = useState(false);
@@ -243,20 +267,8 @@ export default function MissionControlDashboard() {
 
   const [keysSaved, setKeysSaved] = useState(false);
 
-  // Dynamic Live Models State
-  interface LiveModel {
-    id: string;
-    name: string;
-    provider: string;
-    is_free: boolean;
-    input_cost_per_1m: number;
-    output_cost_per_1m: number;
-    context_window: string;
-    badge: string;
-    description: string;
-  }
-
   const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
+
   const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [modelSearchQuery, setModelSearchQuery] = useState<string>("");
@@ -1292,7 +1304,8 @@ export default function MissionControlDashboard() {
                   const isCustom = customModelMode[index] || false;
 
                   // Filter live models for selector
-                  const filteredModels = (liveModels.length > 0 ? liveModels : MODEL_PRICING_CATALOG).filter((m) => {
+                  const filteredModels = (liveModels.length > 0 ? liveModels : DEFAULT_MODELS_FALLBACK).filter((m) => {
+
                     const matchesProvider =
                       providerFilter === "all"
                         ? true
