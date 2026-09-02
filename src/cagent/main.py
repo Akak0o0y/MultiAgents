@@ -11,12 +11,12 @@ import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from fastapi.responses import StreamingResponse
 try:
     from sse_starlette.sse import EventSourceResponse
     HAS_SSE_STARLETTE = True
 except ImportError:
     HAS_SSE_STARLETTE = False
-    from fastapi.responses import StreamingResponse
 
 from cagent.graph.nodes import consult_product_manager
 from cagent.graph.pipeline import create_contract_pipeline
@@ -68,13 +68,13 @@ class ChatPayload(BaseModel):
     mode: Optional[str] = Field(default="auto", description="Execution mode: auto | chat | build")
 
 
-
 class FileSaveRequest(BaseModel):
     """Payload to save modified code back into the workspace / sandbox."""
 
     thread_id: str = Field(default="cagent_session_live", description="Session identifier")
     file_path: str = Field(description="Relative path of the target file")
     content: str = Field(description="New file code content")
+    workspace_path: Optional[str] = Field(default=None, description="Target workspace path")
 
 
 class RunProjectRequest(BaseModel):
@@ -139,27 +139,41 @@ async def _execute_pipeline_task(thread_id: str, request: RunProjectRequest) -> 
         if hasattr(pipeline, "astream"):
             async for chunk in pipeline.astream(initial_state, config=config):
                 for node_name, node_state in chunk.items():
+                    clean_node_data = _serialize_state_element(node_state)
                     event_data = {
                         "thread_id": thread_id,
                         "node": node_name,
-                        "state": _serialize_state_element(node_state),
+                        "output": clean_node_data,
+                        "state": clean_node_data,
                     }
                     if queue:
                         await queue.put({"event": "node_update", "data": json.dumps(event_data)})
                     PROJECT_SESSIONS[thread_id]["latest_node"] = node_name
-                    PROJECT_SESSIONS[thread_id]["state"] = _serialize_state_element(node_state)
+                    if isinstance(clean_node_data, dict):
+                        if not isinstance(PROJECT_SESSIONS[thread_id].get("state"), dict):
+                            PROJECT_SESSIONS[thread_id]["state"] = {}
+                        PROJECT_SESSIONS[thread_id]["state"].update(clean_node_data)
+                    else:
+                        PROJECT_SESSIONS[thread_id]["state"] = clean_node_data
         else:
             for chunk in pipeline.stream(initial_state, config=config):
                 for node_name, node_state in chunk.items():
+                    clean_node_data = _serialize_state_element(node_state)
                     event_data = {
                         "thread_id": thread_id,
                         "node": node_name,
-                        "state": _serialize_state_element(node_state),
+                        "output": clean_node_data,
+                        "state": clean_node_data,
                     }
                     if queue:
                         await queue.put({"event": "node_update", "data": json.dumps(event_data)})
                     PROJECT_SESSIONS[thread_id]["latest_node"] = node_name
-                    PROJECT_SESSIONS[thread_id]["state"] = _serialize_state_element(node_state)
+                    if isinstance(clean_node_data, dict):
+                        if not isinstance(PROJECT_SESSIONS[thread_id].get("state"), dict):
+                            PROJECT_SESSIONS[thread_id]["state"] = {}
+                        PROJECT_SESSIONS[thread_id]["state"].update(clean_node_data)
+                    else:
+                        PROJECT_SESSIONS[thread_id]["state"] = clean_node_data
 
         final_event = {
             "thread_id": thread_id,
@@ -188,10 +202,13 @@ async def _execute_pipeline_task(thread_id: str, request: RunProjectRequest) -> 
 def _serialize_state_element(obj: Any) -> Any:
     """Helper to convert Pydantic objects or complex dicts to JSON serializable structures."""
     if hasattr(obj, "model_dump"):
-        return obj.model_dump()
+        try:
+            return obj.model_dump(mode="json")
+        except Exception:
+            return obj.model_dump()
     if isinstance(obj, dict):
-        return {k: _serialize_state_element(v) for k, v in obj.items()}
-    if isinstance(obj, list):
+        return {str(k): _serialize_state_element(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set)):
         return [_serialize_state_element(x) for x in obj]
     if hasattr(obj, "value"):
         return obj.value
@@ -571,15 +588,22 @@ class ServiceHandler:
 @app.post("/api/workspace/file")
 async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
     """Writes modified code directly back into the workspace on disk and inside sandbox."""
-    for base in [Path("./workspace"), Path("./workspace_demo")]:
+    workspace_dirs = []
+    if req.workspace_path:
+        workspace_dirs.append(Path(req.workspace_path))
+    workspace_dirs.extend([Path("./workspace"), Path("./workspace_demo")])
+
+    saved_locations = []
+    for base in workspace_dirs:
         target = base / req.file_path
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(req.content, encoding="utf-8")
-        except Exception as e:
+            saved_locations.append(str(target.resolve()))
+        except Exception:
             pass
 
-    return {"status": "saved", "path": req.file_path}
+    return {"status": "saved", "path": req.file_path, "locations": saved_locations}
 
 
 
@@ -600,6 +624,13 @@ async def get_opencode_status(endpoint: Optional[str] = None) -> Dict[str, Any]:
                 }
     except Exception:
         pass
+
+    return {
+        "status": "offline",
+        "endpoint": target_endpoint,
+        "online": False,
+        "info": "OpenCode Headless Server Offline (Using Built-in Local Fallbacks)",
+    }
 
 
 MODEL_PRICING_CATALOG = [
@@ -1395,6 +1426,151 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
     return {"status": "ok", "total": len(results), "models": results}
 
 
+@app.get("/api/skills")
+async def get_skills() -> Dict[str, Any]:
+    """Retrieve registered add-on skills and their status."""
+    from cagent.skills.registry import SkillRegistry
+    return {
+        "status": "ok",
+        "skills": SkillRegistry.get_instance().list_skills(),
+    }
+
+
+@app.get("/api/skills/memory")
+async def get_skills_memory(workspace: str = ".") -> Dict[str, Any]:
+    """Retrieve claude-mem episodic memory for a workspace."""
+    from cagent.skills.claude_mem import ClaudeMemSkill
+    skill = ClaudeMemSkill()
+    memories = skill.load_memories(Path(workspace))
+    return {
+        "status": "ok",
+        "workspace": workspace,
+        "total": len(memories),
+        "memories": memories,
+    }
+
+
+@app.post("/api/skills/discover")
+async def discover_skills(payload: Dict[str, str]) -> Dict[str, Any]:
+    """Discover custom SKILL.md skills in workspace."""
+    from cagent.skills.loader import SkillLoader
+    loader = SkillLoader(workspace_path=payload.get("workspace", "."))
+    loaded = loader.discover_and_register_all()
+    return {"status": "ok", "loaded": loaded, "count": len(loaded)}
+
+
+# ------------------ MCP Endpoints ------------------
+
+@app.get("/api/mcp/servers")
+async def list_mcp_servers() -> Dict[str, Any]:
+    """List all registered MCP servers."""
+    from cagent.mcp.manager import MCPManager
+    return {"status": "ok", "servers": MCPManager.get_instance().list_servers()}
+
+
+@app.get("/api/mcp/tools")
+async def list_mcp_tools() -> Dict[str, Any]:
+    """Aggregate and list tools from all active MCP servers."""
+    from cagent.mcp.manager import MCPManager
+    tools = await MCPManager.get_instance().get_all_tools()
+    return {"status": "ok", "total": len(tools), "tools": tools}
+
+
+@app.post("/api/mcp/tools/call")
+async def call_mcp_tool(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Call a tool on an MCP server."""
+    from cagent.mcp.manager import MCPManager
+    server = payload.get("server", "workspace-fs")
+    tool_name = payload.get("name", "")
+    args = payload.get("arguments", {})
+    result = await MCPManager.get_instance().execute_tool(server, tool_name, args)
+    return {"status": "ok", "result": result}
+
+
+# ------------------ Browser Web Agent Endpoints ------------------
+
+@app.post("/api/browser/run")
+async def run_browser_goal(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Execute autonomous visual goal in headless browser."""
+    from cagent.sandbox.browser_subagent import BrowserWebAgent
+    goal = payload.get("goal", "Verify page status")
+    url = payload.get("url", "http://localhost:3000")
+    agent = BrowserWebAgent(headless=True)
+    res = await agent.execute_autonomous_goal(goal=goal, target_url=url)
+    await agent.close()
+    return {"status": "ok", "execution": res}
+
+
+# ------------------ Subagent Swarm Endpoints ------------------
+
+@app.get("/api/subagents/list")
+async def list_subagents() -> Dict[str, Any]:
+    """List active and completed subagents."""
+    from cagent.graph.subagents import SubagentDispatcher
+    return {"status": "ok", "subagents": SubagentDispatcher.get_instance().list_subagents()}
+
+
+@app.post("/api/subagents/dispatch")
+async def dispatch_subagent_task(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Dispatch a specialized subagent task."""
+    from cagent.graph.subagents import SubagentDispatcher, SubagentType
+    agent_type_str = payload.get("type", "browser_agent")
+    try:
+        agent_type = SubagentType(agent_type_str)
+    except Exception:
+        agent_type = SubagentType.BROWSER_AGENT
+
+    task = await SubagentDispatcher.get_instance().dispatch_subagent(
+        agent_type=agent_type,
+        title=payload.get("title", "Specialized Subagent Task"),
+        goal=payload.get("goal", ""),
+        workspace=payload.get("workspace", "./workspace"),
+        extra_params=payload.get("extra_params", {}),
+    )
+    return {"status": "ok", "task": task.model_dump()}
+
+
+# ------------------ Rules & Repo-Map Endpoints ------------------
+
+@app.get("/api/rules")
+async def get_project_rules(workspace: str = ".") -> Dict[str, Any]:
+    """Retrieve discovered rulebooks (.cursorrules, .windsurfrules, .agentrules)."""
+    from cagent.rules.engine import RulesEngine
+    engine = RulesEngine(workspace)
+    rules = engine.discover_rules()
+    return {"status": "ok", "total": len(rules), "rules": rules}
+
+
+@app.get("/api/repomap")
+async def get_repo_map(workspace: str = ".") -> Dict[str, Any]:
+    """Generate concise token-optimized repo map AST skeleton."""
+    from cagent.rules.engine import RepoMapGenerator
+    generator = RepoMapGenerator(workspace)
+    repo_map = generator.generate_repo_map()
+    return {"status": "ok", "repo_map": repo_map}
+
+
+# ------------------ Agentic Vision Endpoints ------------------
+
+@app.post("/api/vision/inspect")
+async def inspect_ui_vision(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract bounding boxes and coordinate inspection from UI elements."""
+    from cagent.sandbox.vision_engine import VisionEngine
+    engine = VisionEngine()
+    elements = payload.get("elements", [])
+    path = payload.get("screenshot_path", "./workspace/ui_audit.png")
+    report = engine.generate_inspection_report(screenshot_path=path, elements=elements)
+    return {"status": "ok", "report": report.model_dump()}
+
+
+# ------------------ EventStream History Endpoints ------------------
+
+@app.get("/api/events/history")
+async def get_event_stream_history(filter_type: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
+    """Retrieve chronological Action-Observation event log."""
+    from cagent.graph.event_stream import EventStreamBus
+    events = EventStreamBus.get_instance().get_history(filter_type=filter_type, limit=limit)
+    return {"status": "ok", "total": len(events), "events": events}
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000) -> None:

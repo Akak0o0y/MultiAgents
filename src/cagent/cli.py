@@ -216,6 +216,269 @@ def bench(
     console.print(f"[bold green][DONE] Evaluation finished! {count} predictions written to {output}[/bold green]")
 
 
+skills_app = typer.Typer(name="skills", help="Manage pluggable add-on skills (claude-mem, ecc, etc.)")
+cli.add_typer(skills_app, name="skills")
+
+
+@skills_app.command("list")
+def list_skills() -> None:
+    """List all registered add-on skills and their status."""
+    from cagent.skills.registry import SkillRegistry
+
+    registry = SkillRegistry.get_instance()
+    skills = registry.list_skills()
+
+    table = Table(title="Registered MultiAgents Add-On Skills", show_header=True, header_style="bold cyan")
+    table.add_column("Skill Name", style="bold yellow", width=18)
+    table.add_column("Version", width=10)
+    table.add_column("Status", width=12)
+    table.add_column("Description")
+
+    for s in skills:
+        status = "[bold green]ENABLED[/bold green]" if s["enabled"] else "[dim red]DISABLED[/dim red]"
+        table.add_row(s["name"], s["version"], status, s["description"])
+
+    console.print(table)
+
+
+@skills_app.command("memory")
+def view_memory(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path to inspect"),
+) -> None:
+    """Inspect episodic memory stored by the claude-mem skill."""
+    from cagent.skills.claude_mem import ClaudeMemSkill
+
+    skill = ClaudeMemSkill()
+    memories = skill.load_memories(Path(workspace))
+
+    if not memories:
+        console.print(f"[yellow]No episodic memories found in workspace: {workspace}[/yellow]")
+        return
+
+    table = Table(title=f"claude-mem: Stored Project Memories ({len(memories)} entries)", show_header=True, header_style="bold magenta")
+    table.add_column("Task / Prompt", style="bold", width=35)
+    table.add_column("Outcome", width=10)
+    table.add_column("Learnings / Context Insights")
+
+    for mem in memories[-5:]:
+        outcome = "[green]SUCCESS[/green]" if mem.get("outcome") == "success" else "[red]FAILED[/red]"
+        table.add_row(mem.get("task", "")[:40], outcome, mem.get("learnings", "")[:80])
+
+    console.print(table)
+
+
+@skills_app.command("enable")
+def enable_skill(name: str = typer.Argument(..., help="Name of skill to enable (e.g. claude-mem, ecc)")) -> None:
+    """Enable a specific add-on skill."""
+    from cagent.skills.registry import SkillRegistry
+
+    ok = SkillRegistry.get_instance().enable_skill(name)
+    if ok:
+        console.print(f"[bold green][SKILL] Successfully enabled skill '{name}'[/bold green]")
+    else:
+        console.print(f"[bold red][SKILL] Skill '{name}' not found[/bold red]")
+
+
+@skills_app.command("disable")
+def disable_skill(name: str = typer.Argument(..., help="Name of skill to disable")) -> None:
+    """Disable a specific add-on skill."""
+    from cagent.skills.registry import SkillRegistry
+
+    ok = SkillRegistry.get_instance().disable_skill(name)
+    if ok:
+        console.print(f"[bold yellow][SKILL] Disabled skill '{name}'[/bold yellow]")
+    else:
+        console.print(f"[bold red][SKILL] Skill '{name}' not found[/bold red]")
+
+
+# ------------------ MCP CLI Subcommands ------------------
+mcp_app = typer.Typer(name="mcp", help="Manage Model Context Protocol (MCP) servers and tools")
+cli.add_typer(mcp_app, name="mcp")
+
+
+@mcp_app.command("list")
+def list_mcp_servers_cli() -> None:
+    """List registered MCP servers."""
+    from cagent.mcp.manager import MCPManager
+
+    servers = MCPManager.get_instance().list_servers()
+    table = Table(title="Model Context Protocol (MCP) Servers", show_header=True, header_style="bold cyan")
+    table.add_column("Server Name", style="bold yellow", width=20)
+    table.add_column("Transport", width=12)
+    table.add_column("Command / Target")
+    table.add_column("Status", width=12)
+
+    for s in servers:
+        status = "[bold green]ENABLED[/bold green]" if s["enabled"] else "[dim red]DISABLED[/dim red]"
+        table.add_row(s["name"], s["transport"], s.get("command") or "(in-process built-in)", status)
+
+    console.print(table)
+
+
+@mcp_app.command("tools")
+def list_mcp_tools_cli() -> None:
+    """List all tools discovered across active MCP servers."""
+    import asyncio
+    from cagent.mcp.manager import MCPManager
+
+    tools = asyncio.run(MCPManager.get_instance().get_all_tools())
+    table = Table(title=f"Discovered MCP Tools ({len(tools)} available)", show_header=True, header_style="bold magenta")
+    table.add_column("Server", style="dim", width=15)
+    table.add_column("Tool Name", style="bold green", width=20)
+    table.add_column("Description")
+
+    for t in tools:
+        table.add_row(t.get("server", ""), t.get("name", ""), t.get("description", ""))
+
+    console.print(table)
+
+
+# ------------------ Browser Web Agent CLI ------------------
+browser_app = typer.Typer(name="browser", help="Autonomous Visual Browser Web Agent (GitHub Web Agent style)")
+cli.add_typer(browser_app, name="browser")
+
+
+@browser_app.command("run")
+def run_browser_cli(
+    goal: str = typer.Argument(..., help="Goal for the browser web agent to accomplish"),
+    url: str = typer.Option("http://localhost:3000", "--url", "-u", help="Starting URL"),
+) -> None:
+    """Execute an autonomous visual goal in the browser."""
+    import asyncio
+    from cagent.sandbox.browser_subagent import BrowserWebAgent
+
+    console.print(f"[bold cyan][BROWSER AGENT] Starting goal:[/bold cyan] [yellow]{goal}[/yellow] at {url}")
+
+    async def _exec():
+        agent = BrowserWebAgent(headless=True)
+        res = await agent.execute_autonomous_goal(goal=goal, target_url=url)
+        await agent.close()
+        return res
+
+    result = asyncio.run(_exec())
+
+    table = Table(title="Visual Browser Agent Execution Report", show_header=True, header_style="bold green")
+    table.add_column("Property", style="dim", width=25)
+    table.add_column("Value")
+
+    table.add_row("Target URL", url)
+    table.add_row("Page Title", result.get("page_title", "N/A"))
+    table.add_row("Interactive Elements", str(result.get("interactive_elements_found", 0)))
+    table.add_row("Steps Executed", str(result.get("steps_executed", 0)))
+    table.add_row("Screenshot Saved", result.get("screenshot_path", "N/A"))
+    table.add_row("Outcome", "[bold green]SUCCESS[/bold green]" if result.get("success") else "[bold red]FAILED[/bold red]")
+
+    console.print(table)
+
+
+# ------------------ Subagent Swarm CLI ------------------
+subagent_app = typer.Typer(name="subagent", help="Hierarchical Specialized Subagents")
+cli.add_typer(subagent_app, name="subagent")
+
+
+@subagent_app.command("dispatch")
+def dispatch_subagent_cli(
+    agent_type: str = typer.Argument(..., help="Subagent type (browser_agent, security_auditor, mcts_refactor, research_agent)"),
+    goal: str = typer.Argument(..., help="Subagent objective / goal"),
+    workspace: str = typer.Option("./workspace", "--workspace", "-w", help="Target workspace path"),
+) -> None:
+    """Dispatch a specialized subagent task."""
+    import asyncio
+    from cagent.graph.subagents import SubagentDispatcher, SubagentType
+
+    try:
+        atype = SubagentType(agent_type)
+    except Exception:
+        atype = SubagentType.BROWSER_AGENT
+
+    console.print(f"[bold cyan][SUBAGENT] Dispatching {atype.value}...[/bold cyan]")
+    task = asyncio.run(
+        SubagentDispatcher.get_instance().dispatch_subagent(
+            agent_type=atype,
+            title=f"CLI Task: {goal[:30]}",
+            goal=goal,
+            workspace=workspace,
+        )
+    )
+
+    console.print(f"[bold green][DONE] Subagent {task.task_id} status: {task.status} ({task.duration_ms:.1f}ms)[/bold green]")
+    if task.result:
+        console.print(Panel(str(task.result), title="Subagent Result Summary", border_style="cyan"))
+
+
+# ------------------ Rules & Repo-Map CLI ------------------
+rules_app = typer.Typer(name="rules", help="Discover and inspect project rulebooks (.cursorrules, .agentrules)")
+cli.add_typer(rules_app, name="rules")
+
+
+@rules_app.command("list")
+def list_rules_cli(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path to inspect"),
+) -> None:
+    """List discovered project rules."""
+    from cagent.rules.engine import RulesEngine
+
+    engine = RulesEngine(workspace)
+    rules = engine.discover_rules()
+
+    if not rules:
+        console.print(f"[yellow]No rulebooks found in workspace: {workspace}[/yellow]")
+        return
+
+    table = Table(title="Discovered Project Rulebooks", show_header=True, header_style="bold green")
+    table.add_column("Rule File", style="bold yellow", width=20)
+    table.add_column("Path")
+    table.add_column("Size", width=12)
+
+    for r in rules:
+        table.add_row(r["name"], r["path"], f"{r['length_chars']} chars")
+
+    console.print(table)
+
+
+@cli.command("repomap")
+def repomap_cli(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path"),
+) -> None:
+    """Generate concise token-optimized repo map AST skeleton."""
+    from cagent.rules.engine import RepoMapGenerator
+
+    generator = RepoMapGenerator(workspace)
+    repo_map = generator.generate_repo_map()
+    console.print(Panel(repo_map, title=f"Token-Optimized Repo Map ({workspace})", border_style="magenta"))
+
+
+# ------------------ Agentic Vision CLI ------------------
+vision_app = typer.Typer(name="vision", help="Multimodal Agentic Vision and UI Inspector")
+cli.add_typer(vision_app, name="vision")
+
+
+@vision_app.command("inspect")
+def inspect_vision_cli(
+    screenshot: str = typer.Option("./workspace/browser_agent.png", "--screenshot", "-s", help="Screenshot path"),
+) -> None:
+    """Inspect UI screenshot and generate visual perception report."""
+    from cagent.sandbox.vision_engine import VisionEngine
+
+    engine = VisionEngine()
+    sample_elements = [
+        {"id": "btn_dispatch", "tag": "button", "text": "Dispatch Swarm", "x": 120, "y": 80, "width": 180, "height": 45},
+        {"id": "input_prompt", "tag": "input", "text": "Task input", "x": 120, "y": 140, "width": 400, "height": 40},
+    ]
+    report = engine.generate_inspection_report(screenshot, sample_elements)
+
+    table = Table(title="Agentic Vision Inspection Report", show_header=True, header_style="bold cyan")
+    table.add_column("Element ID", style="bold yellow", width=16)
+    table.add_column("Tag", width=10)
+    table.add_column("Text / Label", width=25)
+    table.add_column("Bounding Box [X, Y, W, H]", width=30)
+
+    for box in report.bounding_boxes:
+        table.add_row(box.element_id, box.tag, box.text, f"[{box.x}, {box.y}, {box.width}, {box.height}]")
+
+    console.print(table)
+
+
 @cli.command("serve")
 def serve(
     host: str = typer.Option("0.0.0.0", "--host", "-h", help="Binding host address"),

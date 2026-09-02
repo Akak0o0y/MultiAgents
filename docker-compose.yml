@@ -31,5 +31,5 @@ services:
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
     depends_on:
-      - telemetry-server
+      - backend
     restart: unless-stopped

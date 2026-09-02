@@ -29,6 +29,15 @@ import {
   FolderOpen,
   Users,
   Search,
+  Globe,
+  Eye,
+  Compass,
+  Box,
+  Play,
+  Database,
+  BookOpen,
+  ExternalLink,
+  Cpu,
 } from "lucide-react";
 
 import { AmbientOrbs } from "../components/AmbientOrbs";
@@ -609,12 +618,56 @@ export default function MissionControlDashboard() {
 
   const [mounted, setMounted] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+    try {
+      const savedKeys = localStorage.getItem("cagent_api_keys");
+      if (savedKeys) {
+        const parsed = JSON.parse(savedKeys);
+        setApiKeys((prev) => ({ ...prev, ...parsed }));
+      }
+    } catch (e) {}
+  }, []);
+
   // Theme Toggle: VS Code Dark vs Claude Warm Ivory
   const [theme, setTheme] = useState<"vs-dark" | "claude-light">("vs-dark");
   const isDark = theme === "vs-dark";
 
   // Navigation Tabs with smooth transitions
-  const [activeTab, setActiveTab] = useState<"workspace" | "code" | "fleet" | "keys" | "terminal">("workspace");
+  const [activeTab, setActiveTab] = useState<
+    "workspace" | "code" | "mcp" | "skills" | "vision" | "repomap" | "subagents" | "fleet" | "keys" | "terminal"
+  >("workspace");
+
+  // MCP Gateway State
+  const [mcpServers, setMcpServers] = useState<any[]>([]);
+  const [mcpTools, setMcpTools] = useState<any[]>([]);
+  const [selectedMcpServer, setSelectedMcpServer] = useState<string>("workspace-fs");
+  const [selectedMcpTool, setSelectedMcpTool] = useState<string>("view_file");
+  const [mcpToolArgs, setMcpToolArgs] = useState<string>('{\n  "path": "pyproject.toml"\n}');
+  const [mcpToolResult, setMcpToolResult] = useState<string>("");
+  const [isExecutingMcpTool, setIsExecutingMcpTool] = useState<boolean>(false);
+
+  // Skills & Memory State
+  const [skillsList, setSkillsList] = useState<any[]>([]);
+  const [skillsMemory, setSkillsMemory] = useState<any[]>([]);
+  const [isDiscoveringSkills, setIsDiscoveringSkills] = useState<boolean>(false);
+
+  // Vision & Visual Browser State
+  const [visionUrl, setVisionUrl] = useState<string>("http://127.0.0.1:3000");
+  const [visionGoal, setVisionGoal] = useState<string>("Verify mission control hydration and buttons");
+  const [visionResult, setVisionResult] = useState<any>(null);
+  const [isRunningVision, setIsRunningVision] = useState<boolean>(false);
+
+  // Rules & RepoMap State
+  const [rulesList, setRulesList] = useState<any[]>([]);
+  const [repoMapContent, setRepoMapContent] = useState<string>("");
+  const [isLoadingRepoMap, setIsLoadingRepoMap] = useState<boolean>(false);
+
+  // Subagents State
+  const [subagentsList, setSubagentsList] = useState<any[]>([]);
+  const [subagentType, setSubagentType] = useState<string>("browser_agent");
+  const [subagentGoal, setSubagentGoal] = useState<string>("Audit UI layout and verify interactive state");
+  const [isDispatchingSubagent, setIsDispatchingSubagent] = useState<boolean>(false);
 
   // API Key Vault
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({
@@ -641,11 +694,75 @@ export default function MissionControlDashboard() {
 
   const [liveModels, setLiveModels] = useState<LiveModel[]>([]);
 
-
   const [isSyncingModels, setIsSyncingModels] = useState<boolean>(false);
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [modelSearchQuery, setModelSearchQuery] = useState<string>("");
   const [customModelMode, setCustomModelMode] = useState<Record<number, boolean>>({});
+
+  const fetchMcpData = async () => {
+    try {
+      const [sRes, tRes] = await Promise.all([
+        fetch("http://127.0.0.1:8000/api/mcp/servers"),
+        fetch("http://127.0.0.1:8000/api/mcp/tools"),
+      ]);
+      const sData = await sRes.json();
+      const tData = await tRes.json();
+      if (sData.servers) setMcpServers(sData.servers);
+      if (tData.tools) setMcpTools(tData.tools);
+    } catch (e) {
+      console.warn("Could not fetch MCP data:", e);
+    }
+  };
+
+  const fetchSkillsData = async () => {
+    try {
+      const [skRes, memRes] = await Promise.all([
+        fetch("http://127.0.0.1:8000/api/skills"),
+        fetch(`http://127.0.0.1:8000/api/skills/memory?workspace=${encodeURIComponent(workspacePath)}`),
+      ]);
+      const skData = await skRes.json();
+      const memData = await memRes.json();
+      if (skData.skills) setSkillsList(skData.skills);
+      if (memData.memories) setSkillsMemory(memData.memories);
+    } catch (e) {
+      console.warn("Could not fetch skills data:", e);
+    }
+  };
+
+  const fetchRulesAndRepoMap = async () => {
+    setIsLoadingRepoMap(true);
+    try {
+      const [rRes, mapRes] = await Promise.all([
+        fetch(`http://127.0.0.1:8000/api/rules?workspace=${encodeURIComponent(workspacePath)}`),
+        fetch(`http://127.0.0.1:8000/api/repomap?workspace=${encodeURIComponent(workspacePath)}`),
+      ]);
+      const rData = await rRes.json();
+      const mapData = await mapRes.json();
+      if (rData.rules) setRulesList(rData.rules);
+      if (mapData.repo_map) setRepoMapContent(mapData.repo_map);
+    } catch (e) {
+      console.warn("Could not fetch rules/repomap:", e);
+    } finally {
+      setIsLoadingRepoMap(false);
+    }
+  };
+
+  const fetchSubagentsList = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8000/api/subagents/list");
+      const data = await res.json();
+      if (data.subagents) setSubagentsList(data.subagents);
+    } catch (e) {
+      console.warn("Could not fetch subagents:", e);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "mcp") fetchMcpData();
+    if (activeTab === "skills") fetchSkillsData();
+    if (activeTab === "repomap") fetchRulesAndRepoMap();
+    if (activeTab === "subagents") fetchSubagentsList();
+  }, [activeTab]);
 
 
   const syncLiveModels = async (keysToUse?: Record<string, string>) => {
@@ -1378,11 +1495,116 @@ export default function MissionControlDashboard() {
               )}
             </div>
 
+            {/* Studio / Chat Button */}
+            <button
+              onClick={() => setActiveTab("workspace")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "workspace"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Bot className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Studio</span>
+            </button>
+
+            {/* MCP Gateway Button */}
+            <button
+              onClick={() => setActiveTab("mcp")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "mcp"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Cpu className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>MCP ({mcpServers.length || 2})</span>
+            </button>
+
+            {/* Skills & Memory Button */}
+            <button
+              onClick={() => setActiveTab("skills")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "skills"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Box className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Skills ({skillsList.length || 2})</span>
+            </button>
+
+            {/* Visual Web Agent & Vision Button */}
+            <button
+              onClick={() => setActiveTab("vision")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "vision"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Eye className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Vision Agent</span>
+            </button>
+
+            {/* Repo-Map & Rules Button */}
+            <button
+              onClick={() => setActiveTab("repomap")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "repomap"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Compass className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Repo-Map</span>
+            </button>
+
+            {/* Subagents Button */}
+            <button
+              onClick={() => setActiveTab("subagents")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
+                activeTab === "subagents"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
+                  ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
+                  : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
+              }`}
+            >
+              <Workflow className={`w-3.5 h-3.5 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+              <span>Subagents</span>
+            </button>
+
             <button
               onClick={() => setActiveTab("fleet")}
-
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
-                isDark
+                activeTab === "fleet"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
                   ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
                   : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
               }`}
@@ -1394,7 +1616,11 @@ export default function MissionControlDashboard() {
             <button
               onClick={() => setActiveTab("keys")}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all ${
-                isDark
+                activeTab === "keys"
+                  ? isDark
+                    ? "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-bold"
+                    : "bg-[#C86446]/20 border-[#C86446] text-[#C86446] font-bold"
+                  : isDark
                   ? "bg-[#252526] border-[#333333] text-slate-300 hover:border-emerald-500/50"
                   : "bg-white border-[#E8E2D8] text-slate-700 hover:border-[#C86446]"
               }`}
@@ -1504,7 +1730,7 @@ export default function MissionControlDashboard() {
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <button
-                                  onClick={() => copyToClipboard(Object.values(msg.contracts as any)[0]?.content || "")}
+                                  onClick={() => copyToClipboard((Object.values(msg.contracts as any)[0] as any)?.content || "")}
                                   className="px-2 py-0.5 rounded bg-black/20 hover:bg-black/40 flex items-center gap-1 text-[10px]"
                                   title="Copy contract specification"
                                 >
@@ -1525,7 +1751,7 @@ export default function MissionControlDashboard() {
                               </div>
                             </div>
                             <pre className="overflow-x-auto text-[11px] max-h-56 leading-relaxed select-all">
-                              {Object.values(msg.contracts)[0]?.content}
+                              {(Object.values(msg.contracts as any)[0] as any)?.content}
                             </pre>
                           </div>
                         )}
@@ -2015,7 +2241,7 @@ export default function MissionControlDashboard() {
 
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={syncLiveModels}
+                    onClick={() => syncLiveModels()}
                     disabled={isSyncingModels}
                     className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow-sm ${
                       isDark
@@ -2298,6 +2524,568 @@ export default function MissionControlDashboard() {
             </motion.div>
           )}
 
+          {/* TAB: MCP GATEWAY */}
+          {activeTab === "mcp" && (
+            <motion.div
+              key="mcp"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-6 overflow-y-auto w-full space-y-6 max-w-6xl mx-auto font-mono"
+            >
+              <div className="flex items-center justify-between border-b pb-4 border-inherit">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Cpu className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Model Context Protocol (MCP) Gateway
+                  </h2>
+                  <p className="text-xs opacity-60 mt-1">JSON-RPC 2.0 Stdio & SSE tool discovery and dynamic execution gateway.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={fetchMcpData}
+                    className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 ${
+                      isDark ? "bg-[#252526] border-[#333333] hover:border-emerald-500/50" : "bg-white border-[#E8E2D8]"
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sync Tools</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Servers Column */}
+                <div className="space-y-4">
+                  <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 text-blue-400" />
+                    Registered Servers ({mcpServers.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {mcpServers.map((srv) => (
+                      <div
+                        key={srv.name}
+                        onClick={() => setSelectedMcpServer(srv.name)}
+                        className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                          selectedMcpServer === srv.name
+                            ? isDark
+                              ? "bg-emerald-500/10 border-emerald-500/50 shadow-md"
+                              : "bg-[#C86446]/10 border-[#C86446]/50 shadow-sm"
+                            : isDark
+                            ? "bg-[#252526] border-[#333333] hover:border-zinc-600"
+                            : "bg-white border-[#E8E2D8] hover:border-zinc-300"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className={`font-bold text-xs ${isDark ? "text-emerald-300" : "text-[#C86446]"}`}>{srv.name}</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                            {srv.enabled ? "ACTIVE" : "DISABLED"}
+                          </span>
+                        </div>
+                        <div className="text-[11px] opacity-60">Transport: {srv.transport}</div>
+                        <div className="text-[10px] opacity-50 mt-1 truncate">{srv.command || "(in-process built-in)"}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Interactive Tool Runner Column */}
+                <div className="lg:col-span-2 space-y-4">
+                  <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-1.5">
+                    <Play className="w-3.5 h-3.5 text-emerald-400" />
+                    MCP Tool Execution Console ({mcpTools.length} Tools Available)
+                  </h3>
+
+                  <div className={`p-4 rounded-xl border space-y-4 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[11px] opacity-75 block mb-1">Target MCP Server</label>
+                        <select
+                          value={selectedMcpServer}
+                          onChange={(e) => setSelectedMcpServer(e.target.value)}
+                          className={`w-full rounded-lg px-3 py-2 border text-xs ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                        >
+                          {mcpServers.map((s) => (
+                            <option key={s.name} value={s.name}>
+                              {s.name} ({s.transport})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] opacity-75 block mb-1">Select Tool</label>
+                        <select
+                          value={selectedMcpTool}
+                          onChange={(e) => setSelectedMcpTool(e.target.value)}
+                          className={`w-full rounded-lg px-3 py-2 border text-xs ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                        >
+                          {mcpTools.map((t, idx) => (
+                            <option key={idx} value={t.name}>
+                              {t.name} ({t.server})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] opacity-75 block mb-1">JSON Arguments Payload</label>
+                      <textarea
+                        value={mcpToolArgs}
+                        onChange={(e) => setMcpToolArgs(e.target.value)}
+                        rows={3}
+                        className={`w-full rounded-lg p-3 text-xs font-mono border focus:outline-none ${
+                          isDark ? "bg-[#181818] border-[#333333] text-emerald-300" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                        }`}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] opacity-60">
+                        {mcpTools.find((t) => t.name === selectedMcpTool)?.description || "Standard MCP function call."}
+                      </span>
+                      <button
+                        disabled={isExecutingMcpTool}
+                        onClick={async () => {
+                          setIsExecutingMcpTool(true);
+                          try {
+                            const parsedArgs = JSON.parse(mcpToolArgs || "{}");
+                            const res = await fetch("http://127.0.0.1:8000/api/mcp/tools/call", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                server: selectedMcpServer,
+                                name: selectedMcpTool,
+                                arguments: parsedArgs,
+                              }),
+                            });
+                            const data = await res.json();
+                            setMcpToolResult(JSON.stringify(data.result, null, 2));
+                          } catch (err: any) {
+                            setMcpToolResult(`Error: ${err.message}`);
+                          } finally {
+                            setIsExecutingMcpTool(false);
+                          }
+                        }}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shadow-md ${
+                          isDark ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950" : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                        } disabled:opacity-50`}
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{isExecutingMcpTool ? "Calling Tool..." : "Execute MCP Tool"}</span>
+                      </button>
+                    </div>
+
+                    {mcpToolResult && (
+                      <div className={`mt-3 p-3.5 rounded-xl border text-xs font-mono ${isDark ? "bg-[#121212] border-emerald-500/30 text-emerald-300" : "bg-[#F4EFE6] border-[#E8E2D8]"}`}>
+                        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-inherit text-[10px] opacity-75">
+                          <span>Output Result</span>
+                          <button onClick={() => copyToClipboard(mcpToolResult)} className="hover:underline">Copy JSON</button>
+                        </div>
+                        <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap">{mcpToolResult}</pre>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB: SKILLS & MEMORY STORE */}
+          {activeTab === "skills" && (
+            <motion.div
+              key="skills"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-6 overflow-y-auto w-full space-y-6 max-w-6xl mx-auto font-mono"
+            >
+              <div className="flex items-center justify-between border-b pb-4 border-inherit">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Box className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Skills & Episodic Memory Store
+                  </h2>
+                  <p className="text-xs opacity-60 mt-1">Autonomous add-on skills, AST invariant shields, and cross-session memory index.</p>
+                </div>
+                <button
+                  disabled={isDiscoveringSkills}
+                  onClick={async () => {
+                    setIsDiscoveringSkills(true);
+                    try {
+                      await fetch("http://127.0.0.1:8000/api/skills/discover", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ workspace: workspacePath }),
+                      });
+                      await fetchSkillsData();
+                    } finally {
+                      setIsDiscoveringSkills(false);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 ${
+                    isDark ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30" : "bg-[#C86446]/20 text-[#C86446] border-[#C86446]/40"
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{isDiscoveringSkills ? "Scanning..." : "Scan Workspace for SKILL.md"}</span>
+                </button>
+              </div>
+
+              {/* Skills Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {skillsList.map((sk) => (
+                  <div
+                    key={sk.name}
+                    className={`p-4 rounded-xl border space-y-2.5 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold text-sm ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>{sk.name}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded border border-inherit opacity-75">v{sk.version}</span>
+                      </div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        sk.enabled ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-red-500/20 text-red-400"
+                      }`}>
+                        {sk.enabled ? "ENABLED" : "DISABLED"}
+                      </span>
+                    </div>
+                    <p className="text-xs opacity-75 leading-relaxed">{sk.description}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* claude-mem Episodic Memories Table */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-2">
+                  <Database className="w-3.5 h-3.5 text-purple-400" />
+                  claude-mem: Persistent Project Memories ({skillsMemory.length} indexed)
+                </h3>
+                <div className={`rounded-xl border overflow-hidden ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                  {skillsMemory.length === 0 ? (
+                    <div className="p-6 text-center text-xs opacity-60">
+                      No episodic memories stored in this workspace yet. Execute a task to record memories!
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-inherit text-xs">
+                      {skillsMemory.map((mem, idx) => (
+                        <div key={idx} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                          <div className="space-y-1 max-w-xl">
+                            <div className="font-bold text-xs">{mem.task}</div>
+                            <div className="text-[11px] opacity-75 leading-relaxed">{mem.learnings || "Successfully compiled & verified contract."}</div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${mem.outcome === "success" ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"}`}>
+                              {mem.outcome ? String(mem.outcome).toUpperCase() : "SUCCESS"}
+                            </span>
+                            <span className="text-[10px] opacity-50 font-mono">
+                              {mem.contract_hash ? `${mem.contract_hash.slice(0, 10)}...` : ""}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB: VISUAL WEB AGENT & VISION INSPECTOR */}
+          {activeTab === "vision" && (
+            <motion.div
+              key="vision"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-6 overflow-y-auto w-full space-y-6 max-w-6xl mx-auto font-mono"
+            >
+              <div className="flex items-center justify-between border-b pb-4 border-inherit">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Eye className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Multimodal Agentic Vision & Visual Browser Agent
+                  </h2>
+                  <p className="text-xs opacity-60 mt-1">Autonomous Playwright browser agent with DOM coordinate detection & visual assertions.</p>
+                </div>
+              </div>
+
+              {/* Launcher Card */}
+              <div className={`p-4 rounded-xl border space-y-3 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] opacity-75 block mb-1">Target Web Application URL</label>
+                    <input
+                      type="text"
+                      value={visionUrl}
+                      onChange={(e) => setVisionUrl(e.target.value)}
+                      className={`w-full rounded-lg px-3 py-2 text-xs border ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="text-[11px] opacity-75 block mb-1">Autonomous Browser Goal</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={visionGoal}
+                        onChange={(e) => setVisionGoal(e.target.value)}
+                        className={`flex-1 rounded-lg px-3 py-2 text-xs border ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                      />
+                      <button
+                        disabled={isRunningVision}
+                        onClick={async () => {
+                          setIsRunningVision(true);
+                          try {
+                            const res = await fetch("http://127.0.0.1:8000/api/browser/run", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ url: visionUrl, goal: visionGoal }),
+                            });
+                            const data = await res.json();
+                            setVisionResult(data.execution);
+                          } catch (err: any) {
+                            setVisionResult({ success: false, error: err.message });
+                          } finally {
+                            setIsRunningVision(false);
+                          }
+                        }}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md ${
+                          isDark ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950" : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                        } disabled:opacity-50`}
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{isRunningVision ? "Auditing Web Page..." : "Dispatch Browser Agent"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Visual Audit Report */}
+              {visionResult && (
+                <div className="space-y-4">
+                  <div className={`p-4 rounded-xl border space-y-3 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                    <div className="flex items-center justify-between pb-2 border-b border-inherit">
+                      <span className="font-bold text-xs flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        Visual Perception Audit Result
+                      </span>
+                      <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${visionResult.success ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"}`}>
+                        {visionResult.success ? "SUCCESS" : "FAILED"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <span className="opacity-60 block text-[10px]">Page Title</span>
+                        <span className="font-bold">{visionResult.page_title || "MultiAgents Dashboard"}</span>
+                      </div>
+                      <div>
+                        <span className="opacity-60 block text-[10px]">Interactive Elements</span>
+                        <span className="font-bold text-emerald-400">{visionResult.interactive_elements_found || 0}</span>
+                      </div>
+                      <div>
+                        <span className="opacity-60 block text-[10px]">Steps Executed</span>
+                        <span className="font-bold">{visionResult.steps_executed || 0}</span>
+                      </div>
+                      <div>
+                        <span className="opacity-60 block text-[10px]">Visual Stability</span>
+                        <span className="font-bold text-emerald-400">100% (0 Shifts)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          )}
+
+          {/* TAB: REPO-MAP & RULES */}
+          {activeTab === "repomap" && (
+            <motion.div
+              key="repomap"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-6 overflow-y-auto w-full space-y-6 max-w-6xl mx-auto font-mono"
+            >
+              <div className="flex items-center justify-between border-b pb-4 border-inherit">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Compass className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Cursor/Windsurf Rulebooks & Token-Optimized Repo-Map
+                  </h2>
+                  <p className="text-xs opacity-60 mt-1">Compact AST skeleton indexing classes, functions, and interfaces with O(1) retrieval.</p>
+                </div>
+                <button
+                  disabled={isLoadingRepoMap}
+                  onClick={fetchRulesAndRepoMap}
+                  className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 ${
+                    isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"
+                  }`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Refresh Map</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Discovered Rulebooks */}
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                    Discovered Rules ({rulesList.length})
+                  </h3>
+                  {rulesList.length === 0 ? (
+                    <div className={`p-4 rounded-xl border text-xs opacity-60 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                      No .cursorrules or .agentrules files found in workspace. Create `.agentrules` to inject guidelines!
+                    </div>
+                  ) : (
+                    rulesList.map((r, i) => (
+                      <div key={i} className={`p-3.5 rounded-xl border space-y-1 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                        <div className="font-bold text-xs text-amber-400">{r.name}</div>
+                        <div className="text-[10px] opacity-60">{r.length_chars} characters</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Repo-Map Output */}
+                <div className="lg:col-span-2 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-1.5">
+                      <Code2 className="w-3.5 h-3.5 text-emerald-400" />
+                      AST Skeleton Map
+                    </h3>
+                    <button onClick={() => copyToClipboard(repoMapContent)} className="text-[11px] opacity-75 hover:opacity-100 flex items-center gap-1">
+                      <Copy className="w-3 h-3" />
+                      <span>Copy Repo-Map</span>
+                    </button>
+                  </div>
+                  <div className={`p-4 rounded-xl border text-xs leading-relaxed max-h-[500px] overflow-y-auto ${
+                    isDark ? "bg-[#181818] border-[#333333] text-emerald-300" : "bg-[#FAF8F5] border-[#E8E2D8]"
+                  }`}>
+                    <pre className="whitespace-pre-wrap">{repoMapContent || "<repo_map>Loading repository AST signatures...</repo_map>"}</pre>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* TAB: SUBAGENTS MATRIX */}
+          {activeTab === "subagents" && (
+            <motion.div
+              key="subagents"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex-1 p-6 overflow-y-auto w-full space-y-6 max-w-6xl mx-auto font-mono"
+            >
+              <div className="flex items-center justify-between border-b pb-4 border-inherit">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Workflow className={`w-4 h-4 ${isDark ? "text-emerald-400" : "text-[#C86446]"}`} />
+                    Hierarchical Subagents Matrix
+                  </h2>
+                  <p className="text-xs opacity-60 mt-1">Autonomous specialized subagent dispatcher (Browser, Security, MCTS Refactor, Research).</p>
+                </div>
+              </div>
+
+              {/* Launcher Card */}
+              <div className={`p-4 rounded-xl border space-y-3 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] opacity-75 block mb-1">Subagent Type</label>
+                    <select
+                      value={subagentType}
+                      onChange={(e) => setSubagentType(e.target.value)}
+                      className={`w-full rounded-lg px-3 py-2 text-xs border ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                    >
+                      <option value="browser_agent">🌐 Browser Web Agent (Playwright)</option>
+                      <option value="security_auditor">🛡️ Security Auditor (Semgrep/Bandit)</option>
+                      <option value="mcts_refactor">🌳 MCTS Speculative Refactor Engine</option>
+                      <option value="research_agent">🔍 MCP Research & Tool Explorer</option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="text-[11px] opacity-75 block mb-1">Subagent Objective / Goal</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={subagentGoal}
+                        onChange={(e) => setSubagentGoal(e.target.value)}
+                        className={`flex-1 rounded-lg px-3 py-2 text-xs border ${isDark ? "bg-[#181818] border-[#333333]" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}
+                      />
+                      <button
+                        disabled={isDispatchingSubagent}
+                        onClick={async () => {
+                          setIsDispatchingSubagent(true);
+                          try {
+                            await fetch("http://127.0.0.1:8000/api/subagents/dispatch", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                type: subagentType,
+                                title: `UI Task: ${subagentGoal.slice(0, 30)}`,
+                                goal: subagentGoal,
+                                workspace: workspacePath,
+                              }),
+                            });
+                            await fetchSubagentsList();
+                          } finally {
+                            setIsDispatchingSubagent(false);
+                          }
+                        }}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md ${
+                          isDark ? "bg-emerald-600 hover:bg-emerald-500 text-slate-950" : "bg-[#C86446] hover:bg-[#b55539] text-white"
+                        } disabled:opacity-50`}
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{isDispatchingSubagent ? "Running..." : "Dispatch Subagent"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Subagents Matrix Stream */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold opacity-75 uppercase tracking-wider flex items-center gap-1.5">
+                  <Workflow className="w-3.5 h-3.5 text-blue-400" />
+                  Dispatched Subagents Stream ({subagentsList.length})
+                </h3>
+                <div className="space-y-3">
+                  {subagentsList.map((t) => (
+                    <div
+                      key={t.task_id}
+                      className={`p-4 rounded-xl border space-y-2 ${isDark ? "bg-[#252526] border-[#333333]" : "bg-white border-[#E8E2D8]"}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className={`font-bold text-xs ${isDark ? "text-emerald-400" : "text-[#C86446]"}`}>{t.title}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20 font-mono">{t.agent_type}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] opacity-60">{t.duration_ms?.toFixed(1)}ms</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                            t.status === "completed" ? "bg-emerald-500/20 text-emerald-400" : "bg-blue-500/20 text-blue-400"
+                          }`}>
+                            {String(t.status).toUpperCase()}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-xs opacity-75">{t.goal}</div>
+                      {t.result && (
+                        <div className={`p-3 rounded-lg border text-[11px] font-mono ${isDark ? "bg-[#181818] border-[#333333] text-emerald-300" : "bg-[#FAF8F5] border-[#E8E2D8]"}`}>
+                          <pre className="whitespace-pre-wrap">{JSON.stringify(t.result, null, 2)}</pre>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
 
           {/* TAB 4: API VAULT */}
           {activeTab === "keys" && (

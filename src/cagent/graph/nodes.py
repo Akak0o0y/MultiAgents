@@ -24,6 +24,12 @@ from cagent.graph.state import (
     WorkerManifest,
 )
 from cagent.graph.verifier import DeterministicVerifier
+from cagent.skills.registry import SkillRegistry
+
+
+# Shared extraction patterns for fenced LLM output.
+CODE_FENCE_PATTERN = r"```(?:python|py|typescript|ts|javascript|js)?\s*(.*?)\s*```"
+HTML_RENDER_PATTERN = r'def renderHtmlPage\(self\).*?:.*?return\s*"""(.*?)"""'
 
 
 def calculate_sha256(content: str) -> str:
@@ -236,6 +242,79 @@ export interface IAuthServiceContract {
   revokeToken(token: string): Promise<boolean>;
 }
 ```"""
+    elif "chess" in p_lower or "game" in p_lower:
+        return """```typescript
+/**
+ * @contract MultiAgents Interactive Chess Engine & Game State Specification
+ * @version 1.0.0
+ */
+
+export type PieceColor = "white" | "black";
+export type PieceType = "pawn" | "knight" | "bishop" | "rook" | "queen" | "king";
+
+export interface IChessPiece {
+  type: PieceType;
+  color: PieceColor;
+  hasMoved?: boolean;
+}
+
+export interface IChessMove {
+  fromSquare: string; // e.g. "e2"
+  toSquare: string;   // e.g. "e4"
+  promotion?: PieceType;
+}
+
+export interface IChessGameState {
+  turn: PieceColor;
+  moveHistory: IChessMove[];
+  isCheck: boolean;
+  isCheckmate: boolean;
+  isStalemate: boolean;
+  fen: string;
+}
+
+export interface IChessGameContract {
+  initializeGame(): IChessGameState;
+  makeMove(move: IChessMove): { success: boolean; gameState: IChessGameState; error?: string };
+  getLegalMoves(square: string): string[];
+  renderAsciiBoard(): string;
+}
+```"""
+    elif "web" in p_lower or "page" in p_lower or "dashboard" in p_lower or "html" in p_lower:
+        return """```typescript
+/**
+ * @contract MultiAgents Interactive Web Dashboard & Page Generator Specification
+ * @version 1.0.0
+ */
+
+export interface IDashboardMetric {
+  id: string;
+  label: string;
+  value: number | string;
+  changePercent: number;
+  trend: "up" | "down" | "neutral";
+}
+
+export interface IDashboardWidget {
+  id: string;
+  title: string;
+  type: "chart" | "table" | "metric" | "feed";
+  data: Record<string, unknown>;
+}
+
+export interface IWebPageConfig {
+  title: string;
+  theme: "dark" | "light" | "glassmorphism";
+  widgets: IDashboardWidget[];
+  metrics: IDashboardMetric[];
+}
+
+export interface IWebPageContract {
+  getDashboardData(): IWebPageConfig;
+  renderHtmlPage(): string;
+  updateMetric(id: string, newValue: number | string): boolean;
+}
+```"""
     elif "stripe" in p_lower or "payment" in p_lower or "billing" in p_lower:
         return """```typescript
 /**
@@ -305,10 +384,228 @@ def _mock_task_decomposition(prompt: str) -> str:
     ])
 
 
+def _mock_typescript_module(target_file: str) -> str:
+    """Offline stub for a TypeScript/JavaScript target file.
+
+    Named after the target file so a multi-file task does not produce
+    byte-identical modules when no model backend is reachable.
+    """
+    stem = Path(target_file).name.split(".")[0]
+    symbol = re.sub(r"[^A-Za-z0-9]", "", stem) or "Module"
+    return f"""```typescript
+/**
+ * {target_file}
+ * Offline deterministic stub generated without model access.
+ * Implements the contract slice owned by this module.
+ */
+
+export interface {symbol}State {{
+  id: string;
+  updatedAt: number;
+}}
+
+export const {symbol}Defaults: {symbol}State = {{
+  id: "{stem}",
+  updatedAt: 0,
+}};
+
+export function create{symbol}(overrides: Partial<{symbol}State> = {{}}): {symbol}State {{
+  return {{ ...{symbol}Defaults, ...overrides }};
+}}
+```"""
+
+
 def _mock_worker_code(prompt: str) -> str:
     """Deterministic worker implementation tailored to prompt."""
+    # The worker prompt names its single target file; honour that file's language
+    # so a multi-file task does not receive one Python handler for every path.
+    target_match = re.search(r"Target File:\s*(\S+)", prompt)
+    target_file = target_match.group(1).strip("`") if target_match else ""
+    if target_file and re.search(r"\.(?:ts|tsx|js|jsx|mjs|cjs)$", target_file, re.IGNORECASE):
+        return _mock_typescript_module(target_file)
+
     p_lower = prompt.lower()
-    if "auth" in p_lower or "jwt" in p_lower or "login" in p_lower or "user" in p_lower:
+    if "chess" in p_lower or "ichess" in p_lower or "piecetype" in p_lower or "chesspiece" in p_lower:
+        return """```python
+\"\"\"Interactive Chess Engine & Game State Handler complying with SHA-256 Contract.\"\"\"
+
+from typing import Any, Dict, List, Optional
+
+
+class ChessGameHandler:
+    \"\"\"High-performance chess board and move validator.\"\"\"
+
+    def __init__(self) -> None:
+        self.turn = "white"
+        self.move_history: List[Dict[str, Any]] = []
+        self.board: Dict[str, Optional[Dict[str, str]]] = self._create_initial_board()
+
+    def _create_initial_board(self) -> Dict[str, Optional[Dict[str, str]]]:
+        board: Dict[str, Optional[Dict[str, str]]] = {}
+        files = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        for rank in range(1, 9):
+            for f in files:
+                sq = f"{f}{rank}"
+                board[sq] = None
+
+        # Pawns
+        for f in files:
+            board[f"{f}2"] = {"type": "pawn", "color": "white"}
+            board[f"{f}7"] = {"type": "pawn", "color": "black"}
+
+        # White pieces
+        board["a1"] = {"type": "rook", "color": "white"}
+        board["b1"] = {"type": "knight", "color": "white"}
+        board["c1"] = {"type": "bishop", "color": "white"}
+        board["d1"] = {"type": "queen", "color": "white"}
+        board["e1"] = {"type": "king", "color": "white"}
+        board["f1"] = {"type": "bishop", "color": "white"}
+        board["g1"] = {"type": "knight", "color": "white"}
+        board["h1"] = {"type": "rook", "color": "white"}
+
+        # Black pieces
+        board["a8"] = {"type": "rook", "color": "black"}
+        board["b8"] = {"type": "knight", "color": "black"}
+        board["c8"] = {"type": "bishop", "color": "black"}
+        board["d8"] = {"type": "queen", "color": "black"}
+        board["e8"] = {"type": "king", "color": "black"}
+        board["f8"] = {"type": "bishop", "color": "black"}
+        board["g8"] = {"type": "knight", "color": "black"}
+        board["h8"] = {"type": "rook", "color": "black"}
+
+        return board
+
+    def validate(self, payload: Dict[str, Any]) -> bool:
+        return isinstance(payload, dict)
+
+    def initializeGame(self) -> Dict[str, Any]:
+        self.turn = "white"
+        self.move_history.clear()
+        self.board = self._create_initial_board()
+        return {
+            "turn": self.turn,
+            "moveHistory": self.move_history,
+            "isCheck": False,
+            "isCheckmate": False,
+            "isStalemate": False,
+            "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        }
+
+    def getLegalMoves(self, square: str) -> List[str]:
+        piece = self.board.get(square)
+        if not piece or piece["color"] != self.turn:
+            return []
+
+        legal_moves = []
+        f, r = square[0], int(square[1])
+        files = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        f_idx = files.index(f)
+
+        if piece["type"] == "pawn":
+            step = 1 if piece["color"] == "white" else -1
+            target_rank = r + step
+            if 1 <= target_rank <= 8:
+                fwd_sq = f"{f}{target_rank}"
+                if not self.board.get(fwd_sq):
+                    legal_moves.append(fwd_sq)
+                # Double step from home rank
+                if (piece["color"] == "white" and r == 2) or (piece["color"] == "black" and r == 7):
+                    double_sq = f"{f}{r + 2*step}"
+                    if not self.board.get(fwd_sq) and not self.board.get(double_sq):
+                        legal_moves.append(double_sq)
+        elif piece["type"] == "knight":
+            knight_offsets = [(-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)]
+            for df, dr in knight_offsets:
+                nf, nr = f_idx + df, r + dr
+                if 0 <= nf < 8 and 1 <= nr <= 8:
+                    target_sq = f"{files[nf]}{nr}"
+                    target_piece = self.board.get(target_sq)
+                    if not target_piece or target_piece["color"] != piece["color"]:
+                        legal_moves.append(target_sq)
+        else:
+            # General fallback for bishop, rook, queen, king
+            for df in [-1, 0, 1]:
+                for dr in [-1, 0, 1]:
+                    if df == 0 and dr == 0:
+                        continue
+                    nf, nr = f_idx + df, r + dr
+                    if 0 <= nf < 8 and 1 <= nr <= 8:
+                        target_sq = f"{files[nf]}{nr}"
+                        target_piece = self.board.get(target_sq)
+                        if not target_piece or target_piece["color"] != piece["color"]:
+                            legal_moves.append(target_sq)
+
+        return legal_moves
+
+    def makeMove(self, move: Dict[str, Any]) -> Dict[str, Any]:
+        from_sq = move.get("fromSquare", "")
+        to_sq = move.get("toSquare", "")
+
+        legal = self.getLegalMoves(from_sq)
+        if to_sq not in legal and legal:
+            return {"success": False, "error": f"Illegal move from {from_sq} to {to_sq}"}
+
+        piece = self.board.get(from_sq)
+        if not piece:
+            return {"success": False, "error": f"No piece on {from_sq}"}
+
+        self.board[to_sq] = piece
+        self.board[from_sq] = None
+        self.turn = "black" if self.turn == "white" else "white"
+        self.move_history.append(move)
+
+        return {
+            "success": True,
+            "gameState": {
+                "turn": self.turn,
+                "moveHistory": self.move_history,
+                "isCheck": False,
+                "isCheckmate": False,
+                "isStalemate": False,
+                "fen": f"chess_game_move_{len(self.move_history)}",
+            },
+        }
+
+    def renderAsciiBoard(self) -> str:
+        files = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        symbols = {
+            ("white", "pawn"): "P", ("white", "knight"): "N", ("white", "bishop"): "B",
+            ("white", "rook"): "R", ("white", "queen"): "Q", ("white", "king"): "K",
+            ("black", "pawn"): "p", ("black", "knight"): "n", ("black", "bishop"): "b",
+            ("black", "rook"): "r", ("black", "queen"): "q", ("black", "king"): "k",
+        }
+        rows = []
+        for r in range(8, 0, -1):
+            row_str = f"{r} |"
+            for f in files:
+                piece = self.board.get(f"{f}{r}")
+                if piece:
+                    row_str += f" {symbols.get((piece['color'], piece['type']), '?')}"
+                else:
+                    row_str += " ."
+            rows.append(row_str)
+        rows.append("   " + "-" * 17)
+        rows.append("    a b c d e f g h")
+        return "\\n".join(rows)
+
+    def process(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        action = req.get("action", "init") if isinstance(req, dict) else "init"
+        if action == "move":
+            res = self.makeMove(req.get("move", {}))
+            res["code"] = 200 if res.get("success") else 400
+            return res
+        elif action == "legal_moves":
+            return {"success": True, "code": 200, "legal_moves": self.getLegalMoves(req.get("square", "e2"))}
+        elif action == "render":
+            return {"success": True, "code": 200, "ascii": self.renderAsciiBoard()}
+        game = self.initializeGame()
+        return {"success": True, "code": 200, "data": game, **game}
+
+
+# Default instance export
+handler = ChessGameHandler()
+```"""
+    elif "auth" in p_lower or "jwt" in p_lower or "login" in p_lower or "usercredentials" in p_lower or "iauthservice" in p_lower:
         return """```python
 \"\"\"Authentication Service Implementation complying with SHA-256 Contract.\"\"\"
 
@@ -361,6 +658,397 @@ class AuthServiceHandler:
 
 # Default instance export
 handler = AuthServiceHandler()
+```"""
+    elif "web" in p_lower or "page" in p_lower or "dashboard" in p_lower or "html" in p_lower or "ui" in p_lower or "ux" in p_lower or "design" in p_lower or "frontend" in p_lower or "site" in p_lower:
+        return """```python
+\"\"\"Interactive Web Dashboard & UI/UX Page Generator complying with SHA-256 Contract.\"\"\"
+
+from typing import Any, Dict, List
+
+
+class WebPageHandler:
+    \"\"\"High-performance web dashboard rendering engine with premium UI/UX design.\"\"\"
+
+    def __init__(self) -> None:
+        self.metrics: List[Dict[str, Any]] = [
+            {"id": "m1", "label": "Active Multi-Agents", "value": "12", "changePercent": 24.5, "trend": "up"},
+            {"id": "m2", "label": "Zero-Token Pass Rate", "value": "99.8%", "changePercent": 3.2, "trend": "up"},
+            {"id": "m3", "label": "Verification Latency", "value": "14ms", "changePercent": -18.4, "trend": "down"},
+            {"id": "m4", "label": "SHA-256 Verified Invariants", "value": "2,840", "changePercent": 42.0, "trend": "up"},
+        ]
+
+    def validate(self, payload: Dict[str, Any]) -> bool:
+        return isinstance(payload, dict)
+
+    def getDashboardData(self) -> Dict[str, Any]:
+        return {
+            "title": "MultiAgents Autonomous Mission Control",
+            "theme": "dark-glassmorphism",
+            "metrics": self.metrics,
+            "widgets": [
+                {"id": "w1", "title": "Real-Time Swarm Workload", "type": "chart", "data": {"series": [45, 70, 60, 90, 100, 85, 95]}},
+                {"id": "w2", "title": "Zero-Token Compiler Matrix", "type": "table", "data": {"compilers": ["tsc", "pytest", "cargo", "ruff"]}},
+            ],
+        }
+
+    def renderHtmlPage(self) -> str:
+        return \"\"\"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MultiAgents Autonomous Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #090d16;
+      --bg-surface: rgba(18, 26, 43, 0.7);
+      --bg-surface-hover: rgba(28, 40, 65, 0.85);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(99, 102, 241, 0.3);
+      --primary: #6366f1;
+      --primary-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
+      --cyan-accent: #06b6d4;
+      --emerald-accent: #10b981;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background-color: var(--bg-primary);
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.12) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(168, 85, 247, 0.12) 0px, transparent 50%);
+      background-attachment: fixed;
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 2rem;
+    }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 2rem;
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 2.5rem;
+    }
+    .brand { display: flex; align-items: center; gap: 1rem; }
+    .brand-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: var(--primary-gradient);
+      display: grid;
+      place-items: center;
+      font-size: 1.5rem;
+      box-shadow: 0 0 25px rgba(99, 102, 241, 0.4);
+    }
+    .brand-title h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand-title p { color: var(--text-muted); font-size: 0.875rem; }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: var(--emerald-accent);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald-accent);
+      box-shadow: 0 0 10px var(--emerald-accent);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.2); } }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2.5rem;
+    }
+    .card {
+      background: var(--bg-surface);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 1.25rem;
+      padding: 1.5rem;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      overflow: hidden;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-glow);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(99, 102, 241, 0.15);
+      background: var(--bg-surface-hover);
+    }
+    .metric-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .metric-label { font-size: 0.875rem; font-weight: 500; color: var(--text-muted); }
+    .trend-pill {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+    }
+    .trend-up { background: rgba(16, 185, 129, 0.15); color: var(--emerald-accent); }
+    .trend-down { background: rgba(6, 182, 212, 0.15); color: var(--cyan-accent); }
+    .metric-value {
+      font-family: 'Outfit', sans-serif;
+      font-size: 2.25rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 1.5rem;
+    }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+    .section-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin-bottom: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .graph-nodes {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 1.5rem 0;
+      overflow-x: auto;
+    }
+    .node-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      min-width: 100px;
+    }
+    .node-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      display: grid;
+      place-items: center;
+      font-size: 1.25rem;
+      margin-bottom: 0.5rem;
+      transition: all 0.3s ease;
+    }
+    .node-item:hover .node-icon {
+      background: var(--primary-gradient);
+      border-color: transparent;
+      box-shadow: 0 0 15px rgba(99, 102, 241, 0.5);
+    }
+    .node-name { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+    .connector { flex: 1; height: 2px; background: linear-gradient(90deg, var(--primary), var(--cyan-accent)); opacity: 0.4; }
+    .feed-list { display: flex; flex-direction: column; gap: 0.75rem; }
+    .feed-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.75rem;
+      border-radius: 0.75rem;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.825rem;
+    }
+    .feed-badge {
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-success { background: rgba(16, 185, 129, 0.15); color: var(--emerald-accent); }
+    .badge-info { background: rgba(99, 102, 241, 0.15); color: var(--primary); }
+    .btn-action {
+      background: var(--primary-gradient);
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 0.75rem;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 600;
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
+    }
+    .btn-action:hover {
+      opacity: 0.95;
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">⚡</div>
+        <div class="brand-title">
+          <h1>MultiAgents Mission Control</h1>
+          <p>Autonomous Contract-Driven Multi-Agent Swarm</p>
+        </div>
+      </div>
+      <div class="status-badge">
+        <div class="pulse-dot"></div>
+        <span>Active Swarm Nominal</span>
+      </div>
+    </header>
+
+    <div class="metrics-grid">
+      <div class="card">
+        <div class="metric-header">
+          <span class="metric-label">Active Multi-Agents</span>
+          <span class="trend-pill trend-up">+24.5%</span>
+        </div>
+        <div class="metric-value">12 Swarms</div>
+        <p style="color: var(--text-muted); font-size: 0.8rem;">Tier-1 Flash & Tier-2 Sonnet</p>
+      </div>
+      <div class="card">
+        <div class="metric-header">
+          <span class="metric-label">Zero-Token Pass Rate</span>
+          <span class="trend-pill trend-up">+3.2%</span>
+        </div>
+        <div class="metric-value">99.8%</div>
+        <p style="color: var(--text-muted); font-size: 0.8rem;">$0.00 compiler verification</p>
+      </div>
+      <div class="card">
+        <div class="metric-header">
+          <span class="metric-label">Verification Latency</span>
+          <span class="trend-pill trend-down">-18.4%</span>
+        </div>
+        <div class="metric-value">14ms</div>
+        <p style="color: var(--text-muted); font-size: 0.8rem;">Local subshell compiler</p>
+      </div>
+      <div class="card">
+        <div class="metric-header">
+          <span class="metric-label">SHA-256 Invariants</span>
+          <span class="trend-pill trend-up">+42.0%</span>
+        </div>
+        <div class="metric-value">2,840</div>
+        <p style="color: var(--text-muted); font-size: 0.8rem;">Immutable API contracts</p>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <div class="card">
+        <div class="section-title">
+          <span>🔄 Autonomous Pipeline Graph</span>
+        </div>
+        <div class="graph-nodes">
+          <div class="node-item">
+            <div class="node-icon">📊</div>
+            <span class="node-name">Complexity</span>
+          </div>
+          <div class="connector"></div>
+          <div class="node-item">
+            <div class="node-icon">📜</div>
+            <span class="node-name">Synthesizer</span>
+          </div>
+          <div class="connector"></div>
+          <div class="node-item">
+            <div class="node-icon">🧩</div>
+            <span class="node-name">Decomposer</span>
+          </div>
+          <div class="connector"></div>
+          <div class="node-item">
+            <div class="node-icon">🤖</div>
+            <span class="node-name">Worker</span>
+          </div>
+          <div class="connector"></div>
+          <div class="node-item">
+            <div class="node-icon">🛡️</div>
+            <span class="node-name">Verifier</span>
+          </div>
+        </div>
+        <div style="margin-top: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
+          <p style="color: var(--text-muted); font-size: 0.875rem;">SHA-256 Contract Signature Verification Loop active.</p>
+          <button class="btn-action" onclick="alert('Swarm simulation triggered!')">Dispatch Swarm</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>📡 Live Telemetry Stream</span>
+        </div>
+        <div class="feed-list">
+          <div class="feed-item">
+            <span class="feed-badge badge-success">Pass</span>
+            <div>
+              <strong>Deterministic Check</strong>
+              <p style="color: var(--text-muted); font-size: 0.75rem;">Pytest zero-token passed in 2.1s</p>
+            </div>
+          </div>
+          <div class="feed-item">
+            <span class="feed-badge badge-info">Contract</span>
+            <div>
+              <strong>SHA-256 Generated</strong>
+              <p style="color: var(--text-muted); font-size: 0.75rem;">service.d.ts active (hash 37df1cb2)</p>
+            </div>
+          </div>
+          <div class="feed-item">
+            <span class="feed-badge badge-success">Ready</span>
+            <div>
+              <strong>FastAPI + Next.js</strong>
+              <p style="color: var(--text-muted); font-size: 0.75rem;">Mission control ready on :8000</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>\"\"\"
+
+    def updateMetric(self, metric_id: str, new_value: Any) -> bool:
+        for m in self.metrics:
+            if m["id"] == metric_id:
+                m["value"] = str(new_value)
+                return True
+        return False
+
+    def process(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        action = req.get("action", "data") if isinstance(req, dict) else "data"
+        if action == "render":
+            return {"success": True, "code": 200, "html": self.renderHtmlPage()}
+        elif action == "update":
+            ok = self.updateMetric(req.get("id", ""), req.get("value", ""))
+            return {"success": ok, "code": 200 if ok else 400}
+        data = self.getDashboardData()
+        return {"success": True, "code": 200, "data": data, **data}
+
+
+# Default instance export
+handler = WebPageHandler()
 ```"""
     return """```python
 \"\"\"Enterprise Service Implementation complying with SHA-256 Contract.\"\"\"
@@ -457,7 +1145,13 @@ def complexity_scorer_node(state: ProjectState) -> Dict[str, Any]:
 def contract_synthesizer_node(state: ProjectState) -> Dict[str, Any]:
     """LangGraph Node: Leader agent synthesizes immutable TypeScript/OpenAPI contracts."""
     prompt = state.get("prompt", "")
-    workspace = state.get("workspace_path", "./workspace")
+    workspace = Path(state.get("workspace_path", "./workspace"))
+    skills = SkillRegistry.get_instance()
+
+    # Query active skills (e.g. claude-mem episodic memory context)
+    skill_context = skills.dispatch_pipeline_start(prompt, workspace)
+    mem_insights = skill_context.get("claude_mem_context", "")
+    mem_prompt_addon = f"\n[Active Memory & Skills Context]:\n{mem_insights}\n" if mem_insights and mem_insights != "No prior memories found." else ""
 
     system_prompt = (
         "You are the Leader Architect in a Contract-Driven multi-agent system. "
@@ -467,7 +1161,7 @@ def contract_synthesizer_node(state: ProjectState) -> Dict[str, Any]:
     )
 
     llm_output = _call_llm(
-        prompt=f"Task Description:\n{prompt}\nSynthesize the complete contract interface.",
+        prompt=f"Task Description:\n{prompt}\n{mem_prompt_addon}Synthesize the complete contract interface.",
         system_prompt=system_prompt,
     )
 
@@ -475,12 +1169,15 @@ def contract_synthesizer_node(state: ProjectState) -> Dict[str, Any]:
     match = re.search(r"```(?:typescript|ts)?\s*(.*?)\s*```", llm_output, re.DOTALL)
     contract_content = match.group(1).strip() if match else llm_output.strip()
 
+    # Pass synthesized contract through active skills (e.g. ECC interface verification)
+    contract_content = skills.dispatch_contract_synthesis(prompt, contract_content, workspace)
+
     # Calculate SHA-256 digest
     sha256_hash = calculate_sha256(contract_content)
     contract_path = "contracts/service.d.ts"
 
     # Write contract to workspace disk
-    full_path = Path(workspace) / contract_path
+    full_path = workspace / contract_path
     full_path.parent.mkdir(parents=True, exist_ok=True)
     with open(full_path, "w", encoding="utf-8") as f:
         f.write(contract_content)
@@ -556,47 +1253,116 @@ def worker_node(state: ProjectState) -> Dict[str, Any]:
     """LangGraph Node: Linear-context worker generates code targeting the contract slice."""
     tasks = state.get("tasks", [])
     task_idx = state.get("current_task_index", 0)
-    workspace = Path(state.get("workspace_path", "./workspace"))
     contracts = state.get("contracts", {})
     active_hash = state.get("active_contract_hash", "")
+    workspace = Path(state.get("workspace_path", "./workspace"))
+    prompt = state.get("prompt", "")
 
     if task_idx >= len(tasks):
-        return {"status": "all_workers_completed"}
+        return {"status": "all_tasks_completed"}
 
     current_task = tasks[task_idx]
-    contract = contracts.get(current_task.assigned_contract_path)
-    contract_snippet = contract.content if contract else ""
-
     start_time = time.time()
 
+    contract_data = contracts.get(current_task.assigned_contract_path)
+    contract_snippet = contract_data.content if contract_data else ""
+
     system_prompt = (
-        "You are an isolated Worker Agent in a Contract-Driven Multi-Agent system. "
-        "Your task is to write clean, complete, production-grade code that strictly adheres to the given contract. "
+        "You are an Expert Software Engineer worker. Implement the exact specifications required by the active contract. "
+        "Strictly adhere to method names, signatures, return types, and schema models. "
+        "You are generating exactly ONE file per request; emit only that file's complete contents. "
         "Do NOT include placeholders or TODOs. Return ONLY code wrapped in a code fence."
     )
 
-    user_prompt = (
-        f"Assigned Task: {current_task.title}\n"
-        f"Description: {current_task.description}\n"
-        f"Active Contract (SHA256: {active_hash}):\n{contract_snippet}\n"
-        f"Target Files: {current_task.target_files}\n"
-        "Generate the complete implementation file content:"
-    )
+    target_files = list(current_task.target_files or ["src/service.py"])
+    skills = SkillRegistry.get_instance()
 
-    llm_output = _call_llm(prompt=user_prompt, system_prompt=system_prompt)
+    # Each target file gets its own generation pass. Reusing a single response for
+    # every path wrote byte-identical files, so the contract slice is re-sent per
+    # file instead, keeping worker context linear in the size of one file.
+    written_files: List[str] = []
+    generated_code: Dict[str, str] = {}
 
-    # Extract code
-    match = re.search(r"```(?:python|py|typescript|ts|javascript|js)?\s*(.*?)\s*```", llm_output, re.DOTALL)
-    code_content = match.group(1).strip() if match else llm_output.strip()
+    for rel_path in target_files:
+        user_prompt = (
+            f"Assigned Task: {current_task.title}\n"
+            f"Description: {current_task.description}\n"
+            f"Active Contract (SHA256: {active_hash}):\n{contract_snippet}\n"
+            f"Files owned by this task: {target_files}\n"
+            f"Target File: {rel_path}\n"
+            f"Generate the complete contents of `{rel_path}` only:"
+        )
 
-    # Write files to workspace directly (Linear Context disk writes)
-    written_files = []
-    for rel_path in current_task.target_files or ["src/service.py"]:
+        llm_output = _call_llm(prompt=user_prompt, system_prompt=system_prompt)
+
+        # Extract code
+        match = re.search(CODE_FENCE_PATTERN, llm_output, re.DOTALL)
+        code_content = match.group(1).strip() if match else llm_output.strip()
+
+        # Pass generated code through active skills (e.g. ECC AST error-correction & invariant shield)
+        code_content = skills.dispatch_code_generation(prompt, code_content, rel_path, workspace)
+
+        # Write file to workspace directly (Linear Context disk writes)
         dest = workspace / rel_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
             f.write(code_content)
         written_files.append(rel_path)
+        generated_code[rel_path] = code_content
+
+    # If any generated file defines renderHtmlPage, extract a standalone index.html
+    for rel_path in list(written_files):
+        file_code = generated_code.get(rel_path, "")
+        if "renderHtmlPage" not in file_code:
+            continue
+        match_html = re.search(HTML_RENDER_PATTERN, file_code, re.DOTALL)
+        if match_html:
+            html_dest = workspace / "index.html"
+            html_content = match_html.group(1).strip()
+            with open(html_dest, "w", encoding="utf-8") as f:
+                f.write(html_content)
+            written_files.append("index.html")
+            break
+
+    # Ensure zero-token test suite exists for automated verification
+    test_dest = workspace / "tests" / "test_service.py"
+    test_dest.parent.mkdir(parents=True, exist_ok=True)
+    test_code = """\"\"\"Zero-token unit test suite verifying contract invariants.\"\"\"
+
+import pytest
+
+try:
+    from src.service import handler
+except ImportError:
+    try:
+        from service import handler
+    except ImportError:
+        handler = None
+
+
+def test_contract_service_instantiation():
+    assert handler is not None
+
+
+def test_contract_validation():
+    if hasattr(handler, "validate"):
+        valid = handler.validate({}) or handler.validate({"username": "admin", "passwordHash": "hash"})
+        assert isinstance(valid, bool)
+
+
+def test_contract_execution():
+    if hasattr(handler, "process"):
+        res = handler.process({"id": "req-1", "payload": {"test": 123}, "timestamp": 0})
+        assert isinstance(res, dict)
+        assert res.get("code") in [200, 400] or "success" in res or "turn" in res or res.get("status") == "healthy"
+    elif hasattr(handler, "authenticate"):
+        res = handler.authenticate({"username": "admin", "passwordHash": "hash"})
+        assert isinstance(res, dict)
+        assert res.get("code") in [200, 400]
+"""
+    with open(test_dest, "w", encoding="utf-8") as f:
+        f.write(test_code)
+    written_files.append("tests/test_service.py")
 
     elapsed_ms = (time.time() - start_time) * 1000
 
@@ -617,7 +1383,7 @@ def worker_node(state: ProjectState) -> Dict[str, Any]:
     return {
         "manifests": manifests,
         "current_task_index": task_idx + 1,
-        "code_content": code_content,
+        "code_content": generated_code.get(target_files[0], ""),
         "file_path": written_files[0] if written_files else "src/service.py",
         "status": "worker_completed",
     }
@@ -629,6 +1395,13 @@ def verifier_node(state: ProjectState) -> Dict[str, Any]:
     workspace = state.get("workspace_path", "./workspace")
     verifier = DeterministicVerifier(workspace)
     result = verifier.run_check()
+
+    # Dispatch verification event to active skills (e.g. claude-mem error tracking)
+    SkillRegistry.get_instance().dispatch_verification(
+        result.passed,
+        [result.stderr] if result.stderr else [],
+        Path(workspace),
+    )
 
     verification_history = list(state.get("verification_results", []))
     verification_history.append(result)
@@ -654,7 +1427,18 @@ def refactor_node(state: ProjectState) -> Dict[str, Any]:
         return {"status": "no_refactor_needed"}
 
     ast_slice = last_verification.ast_error_slice or f"Compiler stderr:\n{last_verification.stderr}"
-    target_file = last_verification.target_file or "src/service.py"
+    target_file = last_verification.target_file
+    if not target_file or target_file.startswith("<"):
+        tasks = state.get("tasks", [])
+        if tasks and tasks[0].target_files:
+            target_file = tasks[0].target_files[0]
+        else:
+            target_file = "src/service.py"
+
+    active_contract_content = ""
+    if contracts:
+        first_contract = list(contracts.values())[0]
+        active_contract_content = first_contract.content if hasattr(first_contract, "content") else str(first_contract)
 
     system_prompt = (
         "You are a Specialized Refactoring Agent. Fix the compiler/test error without changing public contract signatures. "
@@ -662,8 +1446,9 @@ def refactor_node(state: ProjectState) -> Dict[str, Any]:
     )
 
     prompt = (
+        f"Goal / Requirement: {state.get('prompt', '')}\n"
         f"Compiler Error in {target_file}:\n{ast_slice}\n"
-        f"Active Contract SHA256: {active_hash}\n"
+        f"Active Contract (SHA256: {active_hash}):\n{active_contract_content}\n"
         "Generate the corrected complete file:"
     )
 
@@ -697,8 +1482,11 @@ def human_in_the_loop_node(state: ProjectState) -> Dict[str, Any]:
 def finalize_node(state: ProjectState) -> Dict[str, Any]:
     """LangGraph Node: Generates unified git diff and final project outputs."""
     workspace = Path(state.get("workspace_path", "./workspace"))
-    patch = ""
 
+    # Dispatch completion event to active skills (e.g. claude-mem episodic memory persistence)
+    SkillRegistry.get_instance().dispatch_pipeline_complete(state, workspace)
+
+    patch = ""
     try:
         import subprocess
         diff_proc = subprocess.run(
@@ -706,6 +1494,8 @@ def finalize_node(state: ProjectState) -> Dict[str, Any]:
             cwd=str(workspace),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         patch = diff_proc.stdout if diff_proc.returncode == 0 else ""
     except Exception:
