@@ -3,8 +3,8 @@
 import asyncio
 import os
 import time
+import warnings
 from pathlib import Path
-from typing import Optional
 
 from cagent.sandbox.base import AbstractSandboxRunner, ExecutionResult
 
@@ -26,8 +26,11 @@ class DockerSandboxManager(AbstractSandboxRunner):
         self.image_name = os.getenv("CAGENT_DOCKER_IMAGE", image_name)
         self.memory_limit = memory_limit
         self.cpu_quota = cpu_quota
-        self.container_id: Optional[str] = None
+        self.container_id: str | None = None
         self._docker_client = None
+        # True only once a container is actually running. Every ExecutionResult
+        # produced while this is False reports isolated=False.
+        self.isolated = False
 
     async def initialize(self) -> None:
         """Initialize Docker container running in background detached mode."""
@@ -46,9 +49,24 @@ class DockerSandboxManager(AbstractSandboxRunner):
                 remove=True,
             )
             self.container_id = container.id
-        except Exception:
-            # Fallback to local workspace subprocess if docker daemon unavailable
+            self.isolated = True
+        except Exception as exc:
+            # Docker is unavailable. Commands will run directly on the host, which
+            # is NOT isolation — so say so loudly instead of degrading silently,
+            # and let an operator demand a real sandbox via CAGENT_REQUIRE_SANDBOX.
             self.container_id = None
+            self.isolated = False
+            if os.getenv("CAGENT_REQUIRE_SANDBOX", "").strip().lower() in {"1", "true", "yes", "on"}:
+                raise RuntimeError(
+                    f"Docker sandbox unavailable and CAGENT_REQUIRE_SANDBOX is set: {exc}"
+                ) from exc
+            warnings.warn(
+                f"[cagent] Docker sandbox unavailable ({type(exc).__name__}: {exc}). "
+                f"Commands will execute directly on the host WITHOUT isolation. "
+                f"Set CAGENT_REQUIRE_SANDBOX=1 to fail instead.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
     async def write_file(self, relative_path: str, content: str) -> None:
         """Write file to disk / mounted container workspace."""
@@ -64,7 +82,7 @@ class DockerSandboxManager(AbstractSandboxRunner):
         return target.read_text(encoding="utf-8")
 
     async def exec_cmd(
-        self, command: str, timeout_seconds: int = 60, env: Optional[dict] = None
+        self, command: str, timeout_seconds: int = 60, env: dict | None = None
     ) -> ExecutionResult:
         """Execute command inside Docker container or fallback local sandbox."""
         start_time = time.time()
@@ -112,6 +130,7 @@ class DockerSandboxManager(AbstractSandboxRunner):
                     stdout=stdout_b.decode("utf-8", errors="replace"),
                     stderr=stderr_b.decode("utf-8", errors="replace"),
                     duration_ms=duration_ms,
+                    isolated=False,
                 )
             except asyncio.TimeoutError:
                 proc.kill()

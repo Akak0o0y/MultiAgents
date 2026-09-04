@@ -66,7 +66,7 @@ def test_worker_writes_distinct_content_per_target_file(tmp_path: Path) -> None:
     worker_node(_worker_state(str(tmp_path), targets))
 
     contents = [(tmp_path / t).read_text(encoding="utf-8") for t in targets]
-    for target, content in zip(targets, contents):
+    for target, content in zip(targets, contents, strict=True):
         assert content.strip(), f"{target} was written empty"
     assert len(set(contents)) == len(targets), "target files still share identical content"
 

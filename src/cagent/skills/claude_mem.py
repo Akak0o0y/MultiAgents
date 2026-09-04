@@ -3,7 +3,7 @@
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from cagent.skills.base import BaseSkill
 
@@ -15,7 +15,7 @@ class ClaudeMemSkill(BaseSkill):
     and error-remediation strategies across project workspaces.
     """
 
-    def __init__(self, memory_dir: Optional[str] = None) -> None:
+    def __init__(self, memory_dir: str | None = None) -> None:
         super().__init__(
             name="claude-mem",
             description="Persistent agent memory & context injection across sessions",
@@ -32,19 +32,19 @@ class ClaudeMemSkill(BaseSkill):
         base.mkdir(parents=True, exist_ok=True)
         return base / "episodic_memory.json"
 
-    def load_memories(self, workspace: Path) -> List[Dict[str, Any]]:
+    def load_memories(self, workspace: Path) -> list[dict[str, Any]]:
         """Load stored episodic memories from disk."""
         mem_file = self._get_memory_path(workspace)
         if not mem_file.exists():
             return []
         try:
-            with open(mem_file, "r", encoding="utf-8") as f:
+            with open(mem_file, encoding="utf-8") as f:
                 data = json.load(f)
                 return data if isinstance(data, list) else []
         except Exception:
             return []
 
-    def save_memory(self, workspace: Path, memory_item: Dict[str, Any]) -> None:
+    def save_memory(self, workspace: Path, memory_item: dict[str, Any]) -> None:
         """Append an episodic memory entry to persistent storage."""
         mem_file = self._get_memory_path(workspace)
         memories = self.load_memories(workspace)
@@ -56,7 +56,7 @@ class ClaudeMemSkill(BaseSkill):
         with open(mem_file, "w", encoding="utf-8") as f:
             json.dump(memories, f, indent=2)
 
-    def search_memories(self, prompt: str, workspace: Path, limit: int = 3) -> List[Dict[str, Any]]:
+    def search_memories(self, prompt: str, workspace: Path, limit: int = 3) -> list[dict[str, Any]]:
         """Retrieve relevant past project memories based on token overlap."""
         memories = self.load_memories(workspace)
         if not memories:
@@ -76,7 +76,7 @@ class ClaudeMemSkill(BaseSkill):
 
     # ------------------ Lifecycle Hooks ------------------
 
-    def on_pipeline_start(self, prompt: str, workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_start(self, prompt: str, workspace: Path) -> dict[str, Any]:
         """Query memory and return relevant insights to prepend to the synthesizer prompt."""
         if not self.enabled:
             return {}
@@ -101,7 +101,7 @@ class ClaudeMemSkill(BaseSkill):
         """Pass through generated code."""
         return code
 
-    def on_verification(self, passed: bool, errors: List[str], workspace: Path) -> Tuple[bool, List[str]]:
+    def on_verification(self, passed: bool, errors: list[str], workspace: Path) -> tuple[bool, list[str]]:
         """Log failure patterns to memory for self-correction in future sessions."""
         if not self.enabled or passed:
             return passed, errors
@@ -119,7 +119,7 @@ class ClaudeMemSkill(BaseSkill):
         )
         return passed, errors
 
-    def on_pipeline_complete(self, state: Dict[str, Any], workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_complete(self, state: dict[str, Any], workspace: Path) -> dict[str, Any]:
         """Persist successful session to episodic memory."""
         if not self.enabled:
             return {}
@@ -139,7 +139,7 @@ class ClaudeMemSkill(BaseSkill):
         return {"claude_mem_persisted": True}
 
 
-def re_tokenize(text: str) -> List[str]:
+def re_tokenize(text: str) -> list[str]:
     """Simple alphanumeric tokenizer."""
     import re
     return re.findall(r"\b[a-zA-Z0-9_-]{3,}\b", text)

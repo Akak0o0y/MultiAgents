@@ -1,6 +1,5 @@
 """Unit tests for task complexity scoring and tier classification."""
 
-import pytest
 
 from cagent.graph.nodes import calculate_complexity_score
 from cagent.graph.state import ComplexityTier

@@ -6,7 +6,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 # Lazy import for litellm to support lightweight / offline runs
 try:
@@ -20,12 +20,10 @@ from cagent.graph.state import (
     ContractType,
     ProjectState,
     TaskDefinition,
-    VerificationResult,
     WorkerManifest,
 )
 from cagent.graph.verifier import DeterministicVerifier
 from cagent.skills.registry import SkillRegistry
-
 
 # Shared extraction patterns for fenced LLM output.
 CODE_FENCE_PATTERN = r"```(?:python|py|typescript|ts|javascript|js)?\s*(.*?)\s*```"
@@ -52,7 +50,7 @@ def call_agent_llm(model_id: str, system_prompt: str, user_prompt: str) -> str:
         {"role": "user", "content": user_prompt},
     ]
 
-    kwargs: Dict[str, Any] = {
+    kwargs: dict[str, Any] = {
         "messages": messages,
         "temperature": 0.1,
     }
@@ -145,8 +143,8 @@ def calculate_complexity_score(
     c_logic: float,
     c_schema: float,
     c_security: float,
-    weights: Optional[Dict[str, float]] = None,
-) -> Tuple[float, str]:
+    weights: dict[str, float] | None = None,
+) -> tuple[float, str]:
     """Calculate normalized task complexity score: S_task = sum(w_i * C_i).
 
     Maps score to model tiers:
@@ -189,7 +187,7 @@ def calculate_complexity_score(
 def _call_llm(
     prompt: str,
     system_prompt: str,
-    model: Optional[str] = None,
+    model: str | None = None,
     temperature: float = 0.2,
 ) -> str:
     """Execute LLM call via universal router with fallback."""
@@ -719,7 +717,7 @@ class WebPageHandler:
     body {
       font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
       background-color: var(--bg-primary);
-      background-image: 
+      background-image:
         radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
         radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.12) 0px, transparent 50%),
         radial-gradient(at 50% 100%, rgba(168, 85, 247, 0.12) 0px, transparent 50%);
@@ -1104,7 +1102,7 @@ handler = ServiceHandler()
 
 
 
-def complexity_scorer_node(state: ProjectState) -> Dict[str, Any]:
+def complexity_scorer_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Heuristic complexity scoring & model tier routing."""
     prompt = state.get("prompt", "")
 
@@ -1142,7 +1140,7 @@ def complexity_scorer_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def contract_synthesizer_node(state: ProjectState) -> Dict[str, Any]:
+def contract_synthesizer_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Leader agent synthesizes immutable TypeScript/OpenAPI contracts."""
     prompt = state.get("prompt", "")
     workspace = Path(state.get("workspace_path", "./workspace"))
@@ -1197,7 +1195,7 @@ def contract_synthesizer_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def task_decomposer_node(state: ProjectState) -> Dict[str, Any]:
+def task_decomposer_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Decomposes overall project into independent worker tasks."""
     prompt = state.get("prompt", "")
     contracts = state.get("contracts", {})
@@ -1214,7 +1212,7 @@ def task_decomposer_node(state: ProjectState) -> Dict[str, Any]:
         system_prompt=system_prompt,
     )
 
-    tasks: List[TaskDefinition] = []
+    tasks: list[TaskDefinition] = []
     try:
         json_match = re.search(r"\[\s*\{.*\}\s*\]", llm_output, re.DOTALL)
         raw_json = json_match.group(0) if json_match else llm_output
@@ -1249,7 +1247,7 @@ def task_decomposer_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def worker_node(state: ProjectState) -> Dict[str, Any]:
+def worker_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Linear-context worker generates code targeting the contract slice."""
     tasks = state.get("tasks", [])
     task_idx = state.get("current_task_index", 0)
@@ -1280,8 +1278,8 @@ def worker_node(state: ProjectState) -> Dict[str, Any]:
     # Each target file gets its own generation pass. Reusing a single response for
     # every path wrote byte-identical files, so the contract slice is re-sent per
     # file instead, keeping worker context linear in the size of one file.
-    written_files: List[str] = []
-    generated_code: Dict[str, str] = {}
+    written_files: list[str] = []
+    generated_code: dict[str, str] = {}
 
     for rel_path in target_files:
         user_prompt = (
@@ -1324,9 +1322,13 @@ def worker_node(state: ProjectState) -> Dict[str, Any]:
             written_files.append("index.html")
             break
 
-    # Ensure zero-token test suite exists for automated verification
+    # Ensure a zero-token test suite exists for automated verification.
+    # The scaffold below imports `src.service` and asserts a `handler` export, so
+    # it only applies when this task actually produced Python. Writing it
+    # unconditionally dropped a broken Python test into generated TypeScript
+    # projects on every run.
+    wrote_python = any(str(p).lower().endswith((".py", ".pyi")) for p in written_files)
     test_dest = workspace / "tests" / "test_service.py"
-    test_dest.parent.mkdir(parents=True, exist_ok=True)
     test_code = """\"\"\"Zero-token unit test suite verifying contract invariants.\"\"\"
 
 import pytest
@@ -1360,9 +1362,13 @@ def test_contract_execution():
         assert isinstance(res, dict)
         assert res.get("code") in [200, 400]
 """
-    with open(test_dest, "w", encoding="utf-8") as f:
-        f.write(test_code)
-    written_files.append("tests/test_service.py")
+    # An existing suite is never clobbered — a later run must not erase tests the
+    # user or an earlier task already wrote.
+    if wrote_python and not test_dest.exists():
+        test_dest.parent.mkdir(parents=True, exist_ok=True)
+        with open(test_dest, "w", encoding="utf-8") as f:
+            f.write(test_code)
+        written_files.append("tests/test_service.py")
 
     elapsed_ms = (time.time() - start_time) * 1000
 
@@ -1390,7 +1396,7 @@ def test_contract_execution():
 
 
 
-def verifier_node(state: ProjectState) -> Dict[str, Any]:
+def verifier_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Zero-token deterministic compiler verification in sandbox."""
     workspace = state.get("workspace_path", "./workspace")
     verifier = DeterministicVerifier(workspace)
@@ -1415,7 +1421,7 @@ def verifier_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def refactor_node(state: ProjectState) -> Dict[str, Any]:
+def refactor_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Targeted AST refactor loop with localized +-5 line slice."""
     workspace = Path(state.get("workspace_path", "./workspace"))
     history = state.get("verification_results", [])
@@ -1466,7 +1472,7 @@ def refactor_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def human_in_the_loop_node(state: ProjectState) -> Dict[str, Any]:
+def human_in_the_loop_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Escalates to HITL when circuit breaker limit K is reached."""
     history = state.get("verification_results", [])
     last_err = history[-1].stderr if history else "Unknown compiler failure"
@@ -1479,7 +1485,7 @@ def human_in_the_loop_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def finalize_node(state: ProjectState) -> Dict[str, Any]:
+def finalize_node(state: ProjectState) -> dict[str, Any]:
     """LangGraph Node: Generates unified git diff and final project outputs."""
     workspace = Path(state.get("workspace_path", "./workspace"))
 
@@ -1507,7 +1513,7 @@ def finalize_node(state: ProjectState) -> Dict[str, Any]:
     }
 
 
-def consult_product_manager(prompt: str, model_id: Optional[str] = None) -> Dict[str, Any]:
+def consult_product_manager(prompt: str, model_id: str | None = None) -> dict[str, Any]:
     """Conversational Product Discovery Agent.
     Interacts with the user, gathers product requirements, refines technical specifications,
     and determines if the user is ready to dispatch the autonomous multi-agent fleet.

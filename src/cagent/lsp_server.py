@@ -1,12 +1,12 @@
 """Language Server Protocol (LSP) Daemon for VS Code & Cursor Integration."""
 
-import asyncio
 import re
 import sys
-from typing import Any
 
 try:
     from lsprotocol.types import (
+        TEXT_DOCUMENT_COMPLETION,
+        TEXT_DOCUMENT_DID_SAVE,
         CompletionItem,
         CompletionItemKind,
         CompletionList,
@@ -14,8 +14,6 @@ try:
         DidSaveTextDocumentParams,
         Position,
         Range,
-        TEXT_DOCUMENT_COMPLETION,
-        TEXT_DOCUMENT_DID_SAVE,
         TextEdit,
         WorkspaceEdit,
     )

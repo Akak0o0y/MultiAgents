@@ -1,23 +1,28 @@
 """FastAPI Telemetry & Mission Control Studio Server with Server-Sent Events (SSE) streaming."""
 
 import asyncio
+import hashlib
 import json
 import os
-from pathlib import Path
+import time
 import uuid
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
 try:
     from sse_starlette.sse import EventSourceResponse
     HAS_SSE_STARLETTE = True
 except ImportError:
     HAS_SSE_STARLETTE = False
 
+from cagent._version import __version__
 from cagent.graph.nodes import consult_product_manager
 from cagent.graph.pipeline import create_contract_pipeline
 from cagent.graph.state import ComplexityTier, ProjectState
@@ -26,24 +31,93 @@ from cagent.sandbox.e2b_runner import E2BSandboxManager
 
 app = FastAPI(
     title="cagent Multi-Agent Studio API",
-    version="2.1.0",
+    version=__version__,
     description="Mission Control, dynamic fleet configuration, Monaco code editor, and Server-Sent Events streaming server for contract-driven multi-agent pipelines.",
 )
 
-# CORS Configuration
-origins = os.getenv("CAGENT_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+# CORS Configuration.
+# `CAGENT_CORS_ORIGINS` is honoured rather than ignored: a wildcard is only used
+# when the operator asks for one explicitly, and `allow_credentials` is dropped in
+# that case because the two are incompatible under the CORS spec.
+origins = [
+    o.strip()
+    for o in os.getenv(
+        "CAGENT_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(",")
+    if o.strip()
+]
+_allow_all_origins = "*" in origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if _allow_all_origins else origins,
+    allow_credentials=not _allow_all_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # In-memory session registry for telemetry streams & chat threads
-PROJECT_SESSIONS: Dict[str, Dict[str, Any]] = {}
-EVENT_QUEUES: Dict[str, asyncio.Queue] = {}
-SESSIONS: Dict[str, Dict[str, Any]] = {}
+PROJECT_SESSIONS: dict[str, dict[str, Any]] = {}
+EVENT_QUEUES: dict[str, asyncio.Queue] = {}
+SESSIONS: dict[str, dict[str, Any]] = {}
+
+# Environment variables a client is permitted to set via POST /api/chat.
+# The key name used to be taken straight from the request body, which let a caller
+# set PATH, PYTHONPATH, or CAGENT_DOCKER_IMAGE and change how this process runs.
+ALLOWED_RUNTIME_KEYS = frozenset(
+    {
+        "OPENCODE_API_KEY",
+        "OPENCODE_API_ENDPOINT",
+        "OPENROUTER_API_KEY",
+        "HUGGINGFACE_API_KEY",
+        "HF_ENDPOINT_URL",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY",
+        "XAI_API_KEY",
+        "COHERE_API_KEY",
+        "E2B_API_KEY",
+    }
+)
+
+
+# Graph node name -> dashboard agent label. Module-level so a test can assert it
+# stays in step with PIPELINE_NODES; renaming a node used to break the UI silently.
+NODE_NAME_MAP = {
+    "complexity_scorer": "complexity_scoring",
+    "task_decomposer": "task_decomposition",
+    "task_decomposer_node": "task_decomposition",
+    "contract_synthesizer": "contract_generation",
+    "contract_synthesizer_node": "contract_generation",
+    "worker_node": "worker_execution",
+    "verifier_node": "sandbox_deterministic_verification",
+    "refactor_node": "refactor_loop",
+    "human_in_the_loop": "human_in_the_loop",
+    "finalize_node": "pipeline_completion",
+}
+
+
+def resolve_within(base: Path, relative_path: str) -> Path | None:
+    """Resolve `relative_path` under `base`, or return None if it escapes.
+
+    The workspace endpoints previously joined a caller-supplied path straight onto
+    a base directory, so `../` segments reached any file the server process could
+    read or write. Containment is now checked against the fully resolved paths.
+    """
+    if not relative_path:
+        return None
+    candidate = Path(relative_path)
+    if candidate.is_absolute() or candidate.drive or candidate.root:
+        return None
+    try:
+        base_resolved = base.resolve()
+        target = (base_resolved / candidate).resolve()
+    except (OSError, ValueError):
+        return None
+    if target == base_resolved or base_resolved in target.parents:
+        return target
+    return None
 
 
 class AgentRoleConfig(BaseModel):
@@ -62,10 +136,10 @@ class ChatPayload(BaseModel):
     thread_id: str = Field(default="cagent_session_live", description="Session identifier")
     message: str = Field(description="User prompt or instruction")
     workspace_path: str = Field(default="./workspace", description="Target workspace directory")
-    api_keys: Dict[str, str] = Field(default_factory=dict, description="Dynamic runtime API keys")
-    agent_fleet: List[AgentRoleConfig] = Field(default_factory=list, description="Configured agent personas")
+    api_keys: dict[str, str] = Field(default_factory=dict, description="Dynamic runtime API keys")
+    agent_fleet: list[AgentRoleConfig] = Field(default_factory=list, description="Configured agent personas")
     prefer_cloud_sandbox: bool = Field(default=False, description="Use E2B cloud sandbox instead of local Docker")
-    mode: Optional[str] = Field(default="auto", description="Execution mode: auto | chat | build")
+    mode: str | None = Field(default="auto", description="Execution mode: auto | chat | build")
 
 
 class FileSaveRequest(BaseModel):
@@ -74,7 +148,7 @@ class FileSaveRequest(BaseModel):
     thread_id: str = Field(default="cagent_session_live", description="Session identifier")
     file_path: str = Field(description="Relative path of the target file")
     content: str = Field(description="New file code content")
-    workspace_path: Optional[str] = Field(default=None, description="Target workspace path")
+    workspace_path: str | None = Field(default=None, description="Target workspace path")
 
 
 class RunProjectRequest(BaseModel):
@@ -83,7 +157,7 @@ class RunProjectRequest(BaseModel):
     prompt: str = Field(description="Task description / issue statement")
     workspace_path: str = Field(default="./workspace", description="Target workspace directory")
     max_retries: int = Field(default=2, description="Circuit-breaker retry bound K")
-    thread_id: Optional[str] = Field(default=None, description="Optional custom session identifier")
+    thread_id: str | None = Field(default=None, description="Optional custom session identifier")
 
 
 class RunProjectResponse(BaseModel):
@@ -95,9 +169,9 @@ class RunProjectResponse(BaseModel):
 
 
 @app.get("/health")
-async def health_check() -> Dict[str, str]:
+async def health_check() -> dict[str, str]:
     """Service health verification endpoint."""
-    return {"status": "healthy", "service": "contract-agent", "version": "2.1.0"}
+    return {"status": "healthy", "service": "contract-agent", "version": __version__}
 
 
 async def _execute_pipeline_task(thread_id: str, request: RunProjectRequest) -> None:
@@ -238,7 +312,7 @@ async def run_project(request: RunProjectRequest, background_tasks: BackgroundTa
 
 
 @app.get("/api/projects/{thread_id}/status")
-async def get_project_status(thread_id: str) -> Dict[str, Any]:
+async def get_project_status(thread_id: str) -> dict[str, Any]:
     """Retrieve the latest state snapshot for a given thread."""
     if thread_id not in PROJECT_SESSIONS:
         raise HTTPException(status_code=404, detail="Thread session not found")
@@ -254,7 +328,7 @@ async def stream_project_events(thread_id: str) -> Any:
     queue = EVENT_QUEUES[thread_id]
 
     if HAS_SSE_STARLETTE:
-        async def event_generator() -> AsyncGenerator[Dict[str, str], None]:
+        async def event_generator() -> AsyncGenerator[dict[str, str], None]:
             while True:
                 message = await queue.get()
                 if message is None:
@@ -278,7 +352,15 @@ async def stream_project_events(thread_id: str) -> Any:
 @app.post("/api/chat")
 async def chat_endpoint(payload: ChatPayload) -> Any:
     """Conversational endpoint with dynamic API key injection and fleet customization."""
-    # 1. Apply runtime API keys dynamically (OpenRouter, Hugging Face, Anthropic, Gemini, OpenAI)
+    # 1. Apply runtime API keys dynamically (OpenRouter, Hugging Face, Anthropic, Gemini, OpenAI).
+    # Only names on ALLOWED_RUNTIME_KEYS are accepted; an unrecognised name is
+    # rejected rather than written into this process's environment.
+    rejected_keys = [k for k in payload.api_keys if k not in ALLOWED_RUNTIME_KEYS]
+    if rejected_keys:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported api_keys entries: {sorted(rejected_keys)}",
+        )
     for key_name, key_val in payload.api_keys.items():
         if key_val:
             os.environ[key_name] = key_val
@@ -385,18 +467,6 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
     pipeline = create_contract_pipeline()
     config = {"configurable": {"thread_id": thread_id, "sandbox": sandbox}}
 
-    NODE_NAME_MAP = {
-        "complexity_scorer": "complexity_scoring",
-        "task_decomposer": "task_decomposition",
-        "task_decomposer_node": "task_decomposition",
-        "contract_synthesizer": "contract_generation",
-        "contract_synthesizer_node": "contract_generation",
-        "worker_node": "worker_execution",
-        "verifier_node": "sandbox_deterministic_verification",
-        "refactor_node": "refactor_loop",
-        "human_in_the_loop": "human_in_the_loop",
-        "finalize_node": "pipeline_completion",
-    }
 
 
     async def event_generator() -> AsyncGenerator[str, None]:
@@ -480,37 +550,31 @@ async def chat_endpoint(payload: ChatPayload) -> Any:
 @app.get("/api/workspace/files")
 async def list_workspace_files(
     thread_id: str = Query("cagent_session_live"),
-    workspace_path: Optional[str] = Query(None),
-) -> Dict[str, Any]:
+    workspace_path: str | None = Query(None),
+) -> dict[str, Any]:
     """Returns a recursive list of all files in the active sandbox workspace."""
     target_ws = Path(workspace_path) if workspace_path else Path("./workspace")
     target_ws.mkdir(parents=True, exist_ok=True)
 
-    workspace_dirs = [target_ws, Path("./workspace"), Path("./workspace_demo")]
+    # Only the requested workspace is listed. Scanning ./workspace and
+    # ./workspace_demo as well leaked unrelated projects' file names into the tree.
     found_files = []
     seen = set()
 
-    for ws in workspace_dirs:
-        if ws.exists():
-            for p in ws.rglob("*"):
-                if p.is_file() and not any(part.startswith(".") for part in p.parts):
-                    try:
-                        rel = p.relative_to(ws).as_posix()
-                        if rel not in seen:
-                            seen.add(rel)
-                            found_files.append({"path": rel, "is_dir": False, "size": p.stat().st_size})
-                    except Exception:
-                        pass
+    if target_ws.exists():
+        for p in target_ws.rglob("*"):
+            if p.is_file() and not any(part.startswith(".") for part in p.parts):
+                try:
+                    rel = p.relative_to(target_ws).as_posix()
+                    if rel not in seen:
+                        seen.add(rel)
+                        found_files.append({"path": rel, "is_dir": False, "size": p.stat().st_size})
+                except (OSError, ValueError):
+                    pass
 
-    # Default fallback entries if workspace is clean
-    if not found_files:
-        found_files = [
-            {"path": "contracts/service.d.ts", "is_dir": False, "size": 487},
-            {"path": "src/service.py", "is_dir": False, "size": 320},
-            {"path": "tests/test_service.py", "is_dir": False, "size": 240},
-            {"path": "README.md", "is_dir": False, "size": 512},
-        ]
-
+    # An empty workspace reports an empty tree. It used to report four invented
+    # entries that did not exist on disk, so the editor opened files that were
+    # never there.
     return {
         "files": found_files,
         "workspace_path": str(target_ws),
@@ -522,18 +586,26 @@ async def list_workspace_files(
 async def get_file_content(
     path: str = Query(...),
     thread_id: str = Query("cagent_session_live"),
-    workspace_path: Optional[str] = Query(None),
-) -> Dict[str, Any]:
-    """Reads file content from the active sandbox workspace or local disk."""
+    workspace_path: str | None = Query(None),
+) -> dict[str, Any]:
+    """Reads file content from the active sandbox workspace.
+
+    The path is confined to the requested workspace. This endpoint used to search
+    ./workspace, ./workspace_demo and the process working directory in turn, and
+    joined the caller's path without normalisation, so `../` segments reached any
+    file the server could read.
+    """
     target_ws = Path(workspace_path) if workspace_path else Path("./workspace")
-    for base in [target_ws, Path("./workspace"), Path("./workspace_demo"), Path(".")]:
-        target = base / path
-        if target.exists() and target.is_file():
-            try:
-                content = target.read_text(encoding="utf-8", errors="replace")
-                return {"path": path, "content": content, "absolute_path": str(target.resolve())}
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Error reading file: {str(e)}")
+    target = resolve_within(target_ws, path)
+    if target is None:
+        raise HTTPException(status_code=400, detail="Invalid path: outside the workspace")
+
+    if target.is_file():
+        try:
+            content = target.read_text(encoding="utf-8", errors="replace")
+            return {"path": path, "content": content, "absolute_path": str(target)}
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Error reading file: {str(e)}") from e
 
     # Fallback default code templates
     if path.endswith(".d.ts") or path.endswith(".ts"):
@@ -582,33 +654,35 @@ class ServiceHandler:
     else:
         content = "# MultiAgents Workspace File\n"
 
-    return {"path": path, "content": content, "absolute_path": str((target_ws / path).resolve())}
+    return {"path": path, "content": content, "absolute_path": str(target)}
 
 
 @app.post("/api/workspace/file")
-async def save_file_content(req: FileSaveRequest) -> Dict[str, Any]:
-    """Writes modified code directly back into the workspace on disk and inside sandbox."""
-    workspace_dirs = []
-    if req.workspace_path:
-        workspace_dirs.append(Path(req.workspace_path))
-    workspace_dirs.extend([Path("./workspace"), Path("./workspace_demo")])
+async def save_file_content(req: FileSaveRequest) -> dict[str, Any]:
+    """Writes modified code back into the requested workspace on disk.
 
-    saved_locations = []
-    for base in workspace_dirs:
-        target = base / req.file_path
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(req.content, encoding="utf-8")
-            saved_locations.append(str(target.resolve()))
-        except Exception:
-            pass
+    Only the requested workspace is written, and only inside it. This endpoint used
+    to write the same content into ./workspace and ./workspace_demo as well,
+    silently mutating copies in unrelated projects, and joined the caller's path
+    without normalisation.
+    """
+    base = Path(req.workspace_path) if req.workspace_path else Path("./workspace")
+    target = resolve_within(base, req.file_path)
+    if target is None:
+        raise HTTPException(status_code=400, detail="Invalid file_path: outside the workspace")
 
-    return {"status": "saved", "path": req.file_path, "locations": saved_locations}
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(req.content, encoding="utf-8")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Error writing file: {str(e)}") from e
+
+    return {"status": "saved", "path": req.file_path, "locations": [str(target)]}
 
 
 
 @app.get("/api/opencode/status")
-async def get_opencode_status(endpoint: Optional[str] = None) -> Dict[str, Any]:
+async def get_opencode_status(endpoint: str | None = None) -> dict[str, Any]:
     """Probe connectivity to the OpenCode headless server (default: http://localhost:4096)."""
     target_endpoint = endpoint or os.getenv("OPENCODE_API_ENDPOINT", "http://localhost:4096")
     try:
@@ -1242,12 +1316,33 @@ MODEL_PRICING_CATALOG = [
 
 
 class LiveModelsRequest(BaseModel):
-    api_keys: Dict[str, str] = Field(default_factory=dict)
-    provider_filter: Optional[str] = None
+    api_keys: dict[str, str] = Field(default_factory=dict)
+    provider_filter: str | None = None
+
+
+# Cache for POST /api/models/live. Each uncached call fans out to five providers
+# and can spend ~15s on the network; the dashboard calls it on mount and on every
+# key save. Entries are keyed by a digest of the supplied credentials so different
+# keys never share a result, and the credentials themselves are never stored.
+_LIVE_MODELS_CACHE: dict[str, Any] = {}
+_LIVE_MODELS_TTL_SECONDS = float(os.getenv("CAGENT_MODELS_CACHE_TTL", "300"))
+
+
+def _live_models_cache_key(api_keys: dict[str, str]) -> str:
+    """Digest the supplied credentials so results are never shared across keys."""
+    material = "\n".join(f"{k}={api_keys[k]}" for k in sorted(api_keys))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _filter_models(models: list[dict[str, Any]], provider_filter: str | None) -> dict[str, Any]:
+    """Apply the provider filter to an already-fetched model list."""
+    if provider_filter and provider_filter != "all":
+        models = [m for m in models if provider_filter.lower() in m["provider"].lower()]
+    return {"status": "ok", "total": len(models), "models": models}
 
 
 @app.get("/api/models/catalog")
-async def get_models_catalog(provider: Optional[str] = None) -> Dict[str, Any]:
+async def get_models_catalog(provider: str | None = None) -> dict[str, Any]:
     """Retrieve curated baseline catalog of available models with real-time cost, free badges, and context windows."""
     models = MODEL_PRICING_CATALOG
     if provider:
@@ -1256,9 +1351,14 @@ async def get_models_catalog(provider: Optional[str] = None) -> Dict[str, Any]:
 
 
 @app.post("/api/models/live")
-async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
+async def fetch_live_models(payload: LiveModelsRequest) -> dict[str, Any]:
     """Dynamically query live endpoints across ALL providers (OpenRouter, OpenCode Cloud & Local, OpenAI, Google Gemini, Hugging Face Hub)."""
-    results: List[Dict[str, Any]] = []
+    cache_key = _live_models_cache_key(payload.api_keys)
+    cached = _LIVE_MODELS_CACHE.get(cache_key)
+    if cached and (time.monotonic() - cached["fetched_at"]) < _LIVE_MODELS_TTL_SECONDS:
+        return _filter_models(list(cached["models"]), payload.provider_filter)
+
+    results: list[dict[str, Any]] = []
 
     # 1. Fetch live OpenRouter models (over 300+ models with exact pricing)
     openrouter_key = payload.api_keys.get("OPENROUTER_API_KEY") or os.getenv("OPENROUTER_API_KEY")
@@ -1362,8 +1462,11 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
         try:
             import httpx
             async with httpx.AsyncClient(timeout=3.0) as client:
+                # The key travels in a header, not the query string: query strings
+                # are routinely captured in proxy and server access logs.
                 resp = await client.get(
-                    f"https://generativelanguage.googleapis.com/v1beta/models?key={gemini_key}"
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    headers={"x-goog-api-key": gemini_key},
                 )
                 if resp.status_code == 200:
                     data = resp.json()
@@ -1420,14 +1523,12 @@ async def fetch_live_models(payload: LiveModelsRequest) -> Dict[str, Any]:
         if default_m["id"] not in existing_ids:
             results.append(default_m)
 
-    if payload.provider_filter and payload.provider_filter != "all":
-        results = [m for m in results if payload.provider_filter.lower() in m["provider"].lower()]
-
-    return {"status": "ok", "total": len(results), "models": results}
+    _LIVE_MODELS_CACHE[cache_key] = {"models": list(results), "fetched_at": time.monotonic()}
+    return _filter_models(results, payload.provider_filter)
 
 
 @app.get("/api/skills")
-async def get_skills() -> Dict[str, Any]:
+async def get_skills() -> dict[str, Any]:
     """Retrieve registered add-on skills and their status."""
     from cagent.skills.registry import SkillRegistry
     return {
@@ -1437,7 +1538,7 @@ async def get_skills() -> Dict[str, Any]:
 
 
 @app.get("/api/skills/memory")
-async def get_skills_memory(workspace: str = ".") -> Dict[str, Any]:
+async def get_skills_memory(workspace: str = ".") -> dict[str, Any]:
     """Retrieve claude-mem episodic memory for a workspace."""
     from cagent.skills.claude_mem import ClaudeMemSkill
     skill = ClaudeMemSkill()
@@ -1451,7 +1552,7 @@ async def get_skills_memory(workspace: str = ".") -> Dict[str, Any]:
 
 
 @app.post("/api/skills/discover")
-async def discover_skills(payload: Dict[str, str]) -> Dict[str, Any]:
+async def discover_skills(payload: dict[str, str]) -> dict[str, Any]:
     """Discover custom SKILL.md skills in workspace."""
     from cagent.skills.loader import SkillLoader
     loader = SkillLoader(workspace_path=payload.get("workspace", "."))
@@ -1462,14 +1563,14 @@ async def discover_skills(payload: Dict[str, str]) -> Dict[str, Any]:
 # ------------------ MCP Endpoints ------------------
 
 @app.get("/api/mcp/servers")
-async def list_mcp_servers() -> Dict[str, Any]:
+async def list_mcp_servers() -> dict[str, Any]:
     """List all registered MCP servers."""
     from cagent.mcp.manager import MCPManager
     return {"status": "ok", "servers": MCPManager.get_instance().list_servers()}
 
 
 @app.get("/api/mcp/tools")
-async def list_mcp_tools() -> Dict[str, Any]:
+async def list_mcp_tools() -> dict[str, Any]:
     """Aggregate and list tools from all active MCP servers."""
     from cagent.mcp.manager import MCPManager
     tools = await MCPManager.get_instance().get_all_tools()
@@ -1477,7 +1578,7 @@ async def list_mcp_tools() -> Dict[str, Any]:
 
 
 @app.post("/api/mcp/tools/call")
-async def call_mcp_tool(payload: Dict[str, Any]) -> Dict[str, Any]:
+async def call_mcp_tool(payload: dict[str, Any]) -> dict[str, Any]:
     """Call a tool on an MCP server."""
     from cagent.mcp.manager import MCPManager
     server = payload.get("server", "workspace-fs")
@@ -1490,7 +1591,7 @@ async def call_mcp_tool(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ------------------ Browser Web Agent Endpoints ------------------
 
 @app.post("/api/browser/run")
-async def run_browser_goal(payload: Dict[str, Any]) -> Dict[str, Any]:
+async def run_browser_goal(payload: dict[str, Any]) -> dict[str, Any]:
     """Execute autonomous visual goal in headless browser."""
     from cagent.sandbox.browser_subagent import BrowserWebAgent
     goal = payload.get("goal", "Verify page status")
@@ -1504,14 +1605,14 @@ async def run_browser_goal(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ------------------ Subagent Swarm Endpoints ------------------
 
 @app.get("/api/subagents/list")
-async def list_subagents() -> Dict[str, Any]:
+async def list_subagents() -> dict[str, Any]:
     """List active and completed subagents."""
     from cagent.graph.subagents import SubagentDispatcher
     return {"status": "ok", "subagents": SubagentDispatcher.get_instance().list_subagents()}
 
 
 @app.post("/api/subagents/dispatch")
-async def dispatch_subagent_task(payload: Dict[str, Any]) -> Dict[str, Any]:
+async def dispatch_subagent_task(payload: dict[str, Any]) -> dict[str, Any]:
     """Dispatch a specialized subagent task."""
     from cagent.graph.subagents import SubagentDispatcher, SubagentType
     agent_type_str = payload.get("type", "browser_agent")
@@ -1533,7 +1634,7 @@ async def dispatch_subagent_task(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ------------------ Rules & Repo-Map Endpoints ------------------
 
 @app.get("/api/rules")
-async def get_project_rules(workspace: str = ".") -> Dict[str, Any]:
+async def get_project_rules(workspace: str = ".") -> dict[str, Any]:
     """Retrieve discovered rulebooks (.cursorrules, .windsurfrules, .agentrules)."""
     from cagent.rules.engine import RulesEngine
     engine = RulesEngine(workspace)
@@ -1542,7 +1643,7 @@ async def get_project_rules(workspace: str = ".") -> Dict[str, Any]:
 
 
 @app.get("/api/repomap")
-async def get_repo_map(workspace: str = ".") -> Dict[str, Any]:
+async def get_repo_map(workspace: str = ".") -> dict[str, Any]:
     """Generate concise token-optimized repo map AST skeleton."""
     from cagent.rules.engine import RepoMapGenerator
     generator = RepoMapGenerator(workspace)
@@ -1553,7 +1654,7 @@ async def get_repo_map(workspace: str = ".") -> Dict[str, Any]:
 # ------------------ Agentic Vision Endpoints ------------------
 
 @app.post("/api/vision/inspect")
-async def inspect_ui_vision(payload: Dict[str, Any]) -> Dict[str, Any]:
+async def inspect_ui_vision(payload: dict[str, Any]) -> dict[str, Any]:
     """Extract bounding boxes and coordinate inspection from UI elements."""
     from cagent.sandbox.vision_engine import VisionEngine
     engine = VisionEngine()
@@ -1566,7 +1667,7 @@ async def inspect_ui_vision(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ------------------ EventStream History Endpoints ------------------
 
 @app.get("/api/events/history")
-async def get_event_stream_history(filter_type: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
+async def get_event_stream_history(filter_type: str | None = None, limit: int = 50) -> dict[str, Any]:
     """Retrieve chronological Action-Observation event log."""
     from cagent.graph.event_stream import EventStreamBus
     events = EventStreamBus.get_instance().get_history(filter_type=filter_type, limit=limit)

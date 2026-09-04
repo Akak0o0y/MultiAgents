@@ -2,19 +2,18 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
 import warnings
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
 
 from cagent.graph.state import VerificationResult
 
 
-def find_scanner_executable(name: str) -> Optional[str]:
+def find_scanner_executable(name: str) -> str | None:
     """Locate a scanner console script.
 
     The running interpreter's own scripts directory is checked first so the
@@ -52,6 +51,23 @@ def report_scanner_incomplete(scanner: str, detail: str) -> None:
     )
 
 
+def report_check_incomplete(check: str, detail: str) -> None:
+    """Surface a compiler or test phase that did not produce a verdict.
+
+    The tsc, pytest, and cargo phases used to end in `except Exception: pass`, so a
+    missing toolchain, a crash, and a timeout were all indistinguishable from a
+    clean compile. As with the security scanners, a phase that never ran is a
+    coverage gap and is reported as a warning — never as a finding, and never as a
+    silent pass.
+    """
+    warnings.warn(
+        f"[cagent] {check} check did not complete ({detail}). "
+        f"Verification results from this run are incomplete.",
+        RuntimeWarning,
+        stacklevel=3,
+    )
+
+
 def _semgrep_enabled() -> bool:
     """Whether the semgrep pass is enabled.
 
@@ -64,7 +80,7 @@ def _semgrep_enabled() -> bool:
     return os.getenv("CAGENT_ENABLE_SEMGREP", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _run_semgrep(root_path: Path, security_errors: List[str]) -> None:
+def _run_semgrep(root_path: Path, security_errors: list[str]) -> None:
     """Run semgrep over the workspace and append its findings."""
     try:
         # `python -m semgrep` is deprecated since 1.38.0 and exits without emitting
@@ -123,12 +139,12 @@ def _run_semgrep(root_path: Path, security_errors: List[str]) -> None:
         report_scanner_incomplete("semgrep", f"{type(exc).__name__}: {exc}")
 
 
-def run_security_scan(workspace_root: str) -> Tuple[bool, List[str]]:
+def run_security_scan(workspace_root: str) -> tuple[bool, list[str]]:
     """
     Executes native static AST security scanning (Semgrep / Bandit) inside the workspace.
     Zero LLM token expenditure ($0.00 cost).
     """
-    security_errors: List[str] = []
+    security_errors: list[str] = []
     root_path = Path(workspace_root).resolve()
 
     # 1. Semgrep Auto-Config Security Scan (opt-in)
@@ -184,11 +200,11 @@ def run_security_scan(workspace_root: str) -> Tuple[bool, List[str]]:
     return len(security_errors) == 0, security_errors
 
 
-def run_deterministic_checks(workspace_root: str) -> Tuple[bool, List[str]]:
+def run_deterministic_checks(workspace_root: str) -> tuple[bool, list[str]]:
     """
     Combined Zero-Token Verifier: Compilers, Unit Tests, and AST Security.
     """
-    errors: List[str] = []
+    errors: list[str] = []
     root_path = Path(workspace_root).resolve()
 
     # Phase A: Security Scan
@@ -207,12 +223,16 @@ def run_deterministic_checks(workspace_root: str) -> Tuple[bool, List[str]]:
                 encoding="utf-8",
                 errors="replace",
                 shell=True,
-                timeout=30,
+                timeout=_scan_timeout("CAGENT_TSC_TIMEOUT", 30),
             )
             if res.returncode != 0 and res.stdout:
                 errors.extend([line.strip() for line in res.stdout.splitlines() if line.strip()])
-        except Exception:
-            pass
+        except FileNotFoundError:
+            report_check_incomplete("tsc", "npx not found on PATH")
+        except subprocess.TimeoutExpired:
+            report_check_incomplete("tsc", "timed out; raise CAGENT_TSC_TIMEOUT")
+        except OSError as exc:
+            report_check_incomplete("tsc", f"{type(exc).__name__}: {exc}")
 
     # Phase C: Pytest Test Suite Execution
     test_files = [
@@ -231,13 +251,17 @@ def run_deterministic_checks(workspace_root: str) -> Tuple[bool, List[str]]:
                 encoding="utf-8",
                 errors="replace",
                 env=env,
-                timeout=30,
+                timeout=_scan_timeout("CAGENT_PYTEST_TIMEOUT", 30),
             )
             if res.returncode != 0:
                 out = res.stdout if res.stdout else res.stderr
                 errors.extend([line.strip() for line in out.splitlines() if line.strip()])
-        except Exception:
-            pass
+        except FileNotFoundError:
+            report_check_incomplete("pytest", "interpreter not found")
+        except subprocess.TimeoutExpired:
+            report_check_incomplete("pytest", "timed out; raise CAGENT_PYTEST_TIMEOUT")
+        except OSError as exc:
+            report_check_incomplete("pytest", f"{type(exc).__name__}: {exc}")
 
     # Phase D: Rust Cargo Compiler (if applicable)
     if (root_path / "Cargo.toml").exists():
@@ -250,13 +274,17 @@ def run_deterministic_checks(workspace_root: str) -> Tuple[bool, List[str]]:
                 encoding="utf-8",
                 errors="replace",
                 shell=True,
-                timeout=30,
+                timeout=_scan_timeout("CAGENT_CARGO_TIMEOUT", 30),
             )
             if res.returncode != 0:
                 out = res.stdout if res.stdout else res.stderr
                 errors.extend([line.strip() for line in out.splitlines() if line.strip()])
-        except Exception:
-            pass
+        except FileNotFoundError:
+            report_check_incomplete("cargo", "cargo not found on PATH")
+        except subprocess.TimeoutExpired:
+            report_check_incomplete("cargo", "timed out; raise CAGENT_CARGO_TIMEOUT")
+        except OSError as exc:
+            report_check_incomplete("cargo", f"{type(exc).__name__}: {exc}")
 
     return len(errors) == 0, errors
 
@@ -271,11 +299,11 @@ class DeterministicVerifier:
     def __init__(self, workspace_path: str):
         self.workspace_path = Path(workspace_path).resolve()
 
-    def run_security_scan(self) -> Tuple[bool, List[str]]:
+    def run_security_scan(self) -> tuple[bool, list[str]]:
         """Run AST security scans on the current workspace."""
         return run_security_scan(str(self.workspace_path))
 
-    def run_check(self, compiler: str = "auto", custom_cmd: Optional[str] = None) -> VerificationResult:
+    def run_check(self, compiler: str = "auto", custom_cmd: str | None = None) -> VerificationResult:
         """Execute deterministic compilation / test verification."""
         start_time = time.time()
 
@@ -297,7 +325,7 @@ class DeterministicVerifier:
                 encoding="utf-8",
                 errors="replace",
                 env=env,
-                timeout=60,
+                timeout=_scan_timeout("CAGENT_VERIFY_TIMEOUT", 60),
             )
             duration_ms = (time.time() - start_time) * 1000
 
@@ -341,7 +369,7 @@ class DeterministicVerifier:
                 duration_ms=(time.time() - start_time) * 1000,
             )
 
-    def _detect_or_select_tool(self, compiler: str) -> Tuple[str, str]:
+    def _detect_or_select_tool(self, compiler: str) -> tuple[str, str]:
         """Detect language toolchain in the workspace or use specified compiler."""
         py_exe = f'"{sys.executable}"'
         if compiler != "auto":
@@ -370,7 +398,7 @@ class DeterministicVerifier:
         # Fallback to python syntax check across workspace
         return "python", f"{py_exe} -m compileall -q ."
 
-    def _parse_error_location(self, output: str, compiler: str) -> Tuple[Optional[str], Optional[int]]:
+    def _parse_error_location(self, output: str, compiler: str) -> tuple[str | None, int | None]:
         """Parse compiler error output to locate the culprit file and line number."""
         # Pattern 1: Python traceback / Pytest (reverse search to get the innermost user frame)
         py_matches = list(re.finditer(r'File "([^"]+)", line (\d+)', output))
@@ -396,7 +424,7 @@ class DeterministicVerifier:
 
     def _extract_ast_error_slice(
         self, relative_path: str, line_number: int, context_lines: int = 5
-    ) -> Optional[str]:
+    ) -> str | None:
         """Extract a localized +- context_lines window around the error line."""
         if not relative_path or relative_path.startswith("<"):
             return None
@@ -410,7 +438,7 @@ class DeterministicVerifier:
                 return None
 
         try:
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            with open(file_path, encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
 
             total_lines = len(lines)

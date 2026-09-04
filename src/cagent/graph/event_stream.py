@@ -2,7 +2,9 @@
 
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any, Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -11,7 +13,7 @@ class BaseEvent(BaseModel):
     event_type: str
     source: str = "agent"  # agent, environment, user, system
     timestamp: float = Field(default_factory=time.time)
-    payload: Dict[str, Any] = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 # ------------------ Actions ------------------
@@ -110,8 +112,8 @@ class EventStreamBus:
     _instance: Optional["EventStreamBus"] = None
 
     def __init__(self) -> None:
-        self.events: List[BaseEvent] = []
-        self._subscribers: List[Callable[[BaseEvent], None]] = []
+        self.events: list[BaseEvent] = []
+        self._subscribers: list[Callable[[BaseEvent], None]] = []
 
     @classmethod
     def get_instance(cls) -> "EventStreamBus":
@@ -133,7 +135,7 @@ class EventStreamBus:
         """Register an observer callback."""
         self._subscribers.append(callback)
 
-    def get_history(self, filter_type: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_history(self, filter_type: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         """Retrieve recent events."""
         evts = self.events
         if filter_type:

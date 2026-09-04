@@ -1,10 +1,7 @@
 """Unit tests for MultiAgents Add-On Skills subsystem: BaseSkill, ClaudeMemSkill, ECCSkill, SkillRegistry."""
 
-import os
 from pathlib import Path
-import pytest
 
-from cagent.skills.base import BaseSkill
 from cagent.skills.claude_mem import ClaudeMemSkill
 from cagent.skills.ecc import ECCSkill
 from cagent.skills.registry import SkillRegistry

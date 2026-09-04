@@ -3,7 +3,7 @@
 import ast
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from cagent.skills.base import BaseSkill
 
@@ -45,12 +45,12 @@ class ECCSkill(BaseSkill):
             return False
         return bool(re.search(r"^\s*(?:def|class)\s+\w+", code, re.MULTILINE))
 
-    def audit_and_repair_python_ast(self, code: str) -> Tuple[str, List[str]]:
+    def audit_and_repair_python_ast(self, code: str) -> tuple[str, list[str]]:
         """
         Audit Python code for syntax, missing imports, unexported handler objects,
         and apply deterministic error-correcting AST transformations.
         """
-        fixes: List[str] = []
+        fixes: list[str] = []
         repaired_code = code
 
         # 1. Check basic syntax parseability
@@ -83,7 +83,7 @@ class ECCSkill(BaseSkill):
 
     # ------------------ Lifecycle Hooks ------------------
 
-    def on_pipeline_start(self, prompt: str, workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_start(self, prompt: str, workspace: Path) -> dict[str, Any]:
         """Activate ECC invariant rules and pre-flight checks."""
         if not self.enabled:
             return {}
@@ -99,7 +99,7 @@ class ECCSkill(BaseSkill):
         indented members are left untouched, so contract prose such as
         "implements this interface" is never rewritten into invalid text.
         """
-        out: List[str] = []
+        out: list[str] = []
         in_block_comment = False
 
         for line in contract_content.splitlines(keepends=True):
@@ -145,12 +145,12 @@ class ECCSkill(BaseSkill):
             return repaired
         return code
 
-    def on_verification(self, passed: bool, errors: List[str], workspace: Path) -> Tuple[bool, List[str]]:
+    def on_verification(self, passed: bool, errors: list[str], workspace: Path) -> tuple[bool, list[str]]:
         """Evaluate verification results under ECC invariant rules."""
         if not self.enabled:
             return passed, errors
         return passed, errors
 
-    def on_pipeline_complete(self, state: Dict[str, Any], workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_complete(self, state: dict[str, Any], workspace: Path) -> dict[str, Any]:
         """Log ECC audit telemetry."""
         return {"ecc_invariants_enforced": True}

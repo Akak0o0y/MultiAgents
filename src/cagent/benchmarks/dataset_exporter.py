@@ -1,10 +1,9 @@
 """Automated DPO & GRPO Distillation Flywheel for local 7B model training."""
 
 import json
-import os
-from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 
 class DatasetDistillationExporter:
@@ -20,9 +19,9 @@ class DatasetDistillationExporter:
         self,
         prompt: str,
         contract: str,
-        chosen_solution: Dict[str, Any],
-        rejected_solution: Dict[str, Any],
-        task_metadata: Optional[Dict[str, Any]] = None,
+        chosen_solution: dict[str, Any],
+        rejected_solution: dict[str, Any],
+        task_metadata: dict[str, Any] | None = None,
     ) -> None:
         """Logs a Direct Preference Optimization (DPO) training sample:
 
@@ -60,7 +59,7 @@ class DatasetDistillationExporter:
         prompt: str,
         contract: str,
         final_code: str,
-        ast_exports: Optional[List[str]] = None,
+        ast_exports: list[str] | None = None,
     ) -> None:
         """Logs a high-purity Supervised Fine-Tuning (SFT) trajectory."""
         sample = {

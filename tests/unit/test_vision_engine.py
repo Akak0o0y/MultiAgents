@@ -1,7 +1,7 @@
 """Unit tests for Multimodal Agentic Vision Engine."""
 
-import pytest
 from pathlib import Path
+
 from cagent.sandbox.vision_engine import VisionEngine
 
 

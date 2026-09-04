@@ -2,21 +2,22 @@
 
 import json
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
 class HermesToolCall(BaseModel):
     name: str
-    arguments: Dict[str, Any] = Field(default_factory=dict)
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class HermesThoughtStream(BaseModel):
     raw_content: str
-    thought: Optional[str] = None
-    reflection: Optional[str] = None
-    plan: Optional[str] = None
-    tool_calls: List[HermesToolCall] = Field(default_factory=list)
+    thought: str | None = None
+    reflection: str | None = None
+    plan: str | None = None
+    tool_calls: list[HermesToolCall] = Field(default_factory=list)
     cleaned_response: str = ""
 
 
@@ -34,7 +35,7 @@ class HermesProtocolParser:
         reflection = reflection_match.group(1).strip() if reflection_match else None
         plan = plan_match.group(1).strip() if plan_match else None
 
-        tool_calls: List[HermesToolCall] = []
+        tool_calls: list[HermesToolCall] = []
         for match in re.finditer(r"<tool_call>(.*?)</tool_call>", text, re.DOTALL | re.IGNORECASE):
             raw_call = match.group(1).strip()
             try:
@@ -65,7 +66,7 @@ class HermesProtocolParser:
         )
 
     @staticmethod
-    def format_tools_system_prompt(tools: List[Dict[str, Any]]) -> str:
+    def format_tools_system_prompt(tools: list[dict[str, Any]]) -> str:
         """Formats tools into the standard Hermes <tools> XML block."""
         tools_str = json.dumps(tools, indent=2)
         return (

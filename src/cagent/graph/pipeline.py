@@ -1,7 +1,8 @@
 """LangGraph pipeline compilation and runner for contract-agent."""
 
 import uuid
-from typing import Any, Dict, Generator, Optional
+from collections.abc import Callable, Generator
+from typing import Any
 
 try:
     from langgraph.checkpoint.memory import MemorySaver
@@ -24,6 +25,24 @@ from cagent.graph.nodes import (
     worker_node,
 )
 from cagent.graph.state import ComplexityTier, ProjectState
+
+# Single registry of graph nodes, shared by the LangGraph build and the built-in
+# fallback. The graph used to be spelled out three separate times — once in the
+# StateGraph wiring and twice more inside the fallback's invoke() and stream() —
+# so reordering a node meant three edits and nothing checked that they agreed.
+PIPELINE_NODES: dict[str, Callable[[ProjectState], dict[str, Any]]] = {
+    "complexity_scorer": complexity_scorer_node,
+    "contract_synthesizer": contract_synthesizer_node,
+    "task_decomposer": task_decomposer_node,
+    "worker_node": worker_node,
+    "verifier_node": verifier_node,
+    "refactor_node": refactor_node,
+    "human_in_the_loop": human_in_the_loop_node,
+    "finalize_node": finalize_node,
+}
+
+# The unconditional head of the graph, in execution order.
+LINEAR_PREFIX: list[str] = ["complexity_scorer", "contract_synthesizer", "task_decomposer"]
 
 
 def should_continue_workers(state: ProjectState) -> str:
@@ -54,124 +73,82 @@ def route_verification_outcome(state: ProjectState) -> str:
 
 
 class FallbackContractPipeline:
-    """Built-in state machine executing the contract graph if LangGraph is not installed."""
+    """Built-in state machine executing the contract graph if LangGraph is not installed.
 
-    def invoke(self, initial_state: ProjectState, config: Optional[Dict[str, Any]] = None) -> ProjectState:
+    `invoke()` and `stream()` both drive the single `_run()` generator, so the two
+    entry points cannot drift from each other, and `_run()` dispatches exclusively
+    through `PIPELINE_NODES` so it cannot drift from the LangGraph build either.
+    """
+
+    def _run(
+        self, initial_state: ProjectState
+    ) -> Generator[tuple[str, dict[str, Any], ProjectState], None, None]:
+        """Execute the graph, yielding (node_name, node_output, running_state)."""
         state = dict(initial_state)
 
-        # 1. Complexity Scorer
-        out1 = complexity_scorer_node(state)
-        state.update(out1)
+        # 1-3. Complexity scorer -> contract synthesizer -> task decomposer
+        for name in LINEAR_PREFIX:
+            out = PIPELINE_NODES[name](state)
+            state.update(out)
+            yield name, out, state
 
-        # 2. Contract Synthesizer
-        out2 = contract_synthesizer_node(state)
-        state.update(out2)
+        # 4. Worker loop
+        while should_continue_workers(state) == "worker_node":
+            out = PIPELINE_NODES["worker_node"](state)
+            state.update(out)
+            yield "worker_node", out, state
 
-        # 3. Task Decomposer
-        out3 = task_decomposer_node(state)
-        state.update(out3)
-
-        # 4. Worker Loop
+        # 5. Verifier and refactor circuit-breaker loop
         while True:
-            action = should_continue_workers(state)
-            if action == "worker_node":
-                out_w = worker_node(state)
-                state.update(out_w)
-            else:
-                break
-
-        # 5. Verifier & Refactor Circuit Breaker Loop
-        while True:
-            out_v = verifier_node(state)
-            state.update(out_v)
+            out = PIPELINE_NODES["verifier_node"](state)
+            state.update(out)
+            yield "verifier_node", out, state
 
             route = route_verification_outcome(state)
             if route == "finalize_node":
-                out_f = finalize_node(state)
-                state.update(out_f)
-                break
-            elif route == "refactor_node":
-                out_r = refactor_node(state)
-                state.update(out_r)
-            else:  # human_in_the_loop_node
-                out_h = human_in_the_loop_node(state)
-                state.update(out_h)
-                break
+                out = PIPELINE_NODES["finalize_node"](state)
+                state.update(out)
+                yield "finalize_node", out, state
+                return
+            if route == "refactor_node":
+                out = PIPELINE_NODES["refactor_node"](state)
+                state.update(out)
+                yield "refactor_node", out, state
+            else:
+                out = PIPELINE_NODES["human_in_the_loop"](state)
+                state.update(out)
+                yield "human_in_the_loop", out, state
+                return
 
-        return state
+    def invoke(
+        self, initial_state: ProjectState, config: dict[str, Any] | None = None
+    ) -> ProjectState:
+        final_state: ProjectState = dict(initial_state)
+        for _name, _out, state in self._run(initial_state):
+            final_state = state
+        return final_state
 
     def stream(
-        self, initial_state: ProjectState, config: Optional[Dict[str, Any]] = None
-    ) -> Generator[Dict[str, Dict[str, Any]], None, None]:
-        state = dict(initial_state)
-
-        # 1. Complexity Scorer
-        out1 = complexity_scorer_node(state)
-        state.update(out1)
-        yield {"complexity_scorer": out1}
-
-        # 2. Contract Synthesizer
-        out2 = contract_synthesizer_node(state)
-        state.update(out2)
-        yield {"contract_synthesizer": out2}
-
-        # 3. Task Decomposer
-        out3 = task_decomposer_node(state)
-        state.update(out3)
-        yield {"task_decomposer": out3}
-
-        # 4. Worker Loop
-        while True:
-            action = should_continue_workers(state)
-            if action == "worker_node":
-                out_w = worker_node(state)
-                state.update(out_w)
-                yield {"worker_node": out_w}
-            else:
-                break
-
-        # 5. Verifier & Refactor Circuit Breaker Loop
-        while True:
-            out_v = verifier_node(state)
-            state.update(out_v)
-            yield {"verifier_node": out_v}
-
-            route = route_verification_outcome(state)
-            if route == "finalize_node":
-                out_f = finalize_node(state)
-                state.update(out_f)
-                yield {"finalize_node": out_f}
-                break
-            elif route == "refactor_node":
-                out_r = refactor_node(state)
-                state.update(out_r)
-                yield {"refactor_node": out_r}
-            else:
-                out_h = human_in_the_loop_node(state)
-                state.update(out_h)
-                yield {"human_in_the_loop": out_h}
-                break
+        self, initial_state: ProjectState, config: dict[str, Any] | None = None
+    ) -> Generator[dict[str, dict[str, Any]], None, None]:
+        for name, out, _state in self._run(initial_state):
+            yield {name: out}
 
 
-def create_contract_pipeline(checkpointer: Optional[Any] = None) -> Any:
+def create_contract_pipeline(checkpointer: Any | None = None) -> Any:
     """Build and compile the LangGraph contract-driven state graph with fallback."""
     if not HAS_LANGGRAPH:
         return FallbackContractPipeline()
 
     graph = StateGraph(ProjectState)
 
-    # Register Nodes
-    graph.add_node("complexity_scorer", complexity_scorer_node)
-    graph.add_node("contract_synthesizer", contract_synthesizer_node)
-    graph.add_node("task_decomposer", task_decomposer_node)
-    graph.add_node("worker_node", worker_node)
-    graph.add_node("verifier_node", verifier_node)
-    graph.add_node("refactor_node", refactor_node)
-    graph.add_node("human_in_the_loop", human_in_the_loop_node)
-    graph.add_node("finalize_node", finalize_node)
+    # Registered from the shared registry so both implementations expose exactly
+    # the same node names.
+    for node_name, node_fn in PIPELINE_NODES.items():
+        graph.add_node(node_name, node_fn)
 
     # Set Entry Point
-    graph.set_entry_point("complexity_scorer")
+    graph.set_entry_point(LINEAR_PREFIX[0])
 
     # Linear Pipeline Edges
     graph.add_edge("complexity_scorer", "contract_synthesizer")
@@ -210,21 +187,22 @@ def create_contract_pipeline(checkpointer: Optional[Any] = None) -> Any:
     return graph.compile(checkpointer=saver)
 
 
-def run_contract_pipeline(
+def initial_project_state(
     prompt: str,
     workspace_path: str = "./workspace",
     max_retries: int = 2,
-    thread_id: Optional[str] = None,
+    thread_id: str | None = None,
 ) -> ProjectState:
-    """Synchronously execute the contract pipeline to completion."""
-    app = create_contract_pipeline()
-    session_id = thread_id or str(uuid.uuid4())
+    """Build a fully populated starting state.
 
-    initial_state: ProjectState = {
+    Shared by the CLI runner and the HTTP server so the two entry points cannot
+    seed different state shapes.
+    """
+    return {
         "prompt": prompt,
         "workspace_path": workspace_path,
         "max_retries": max_retries,
-        "thread_id": session_id,
+        "thread_id": thread_id or str(uuid.uuid4()),
         "complexity_score": 0.0,
         "model_tier": ComplexityTier.TIER_2_SONNET,
         "weights": {
@@ -241,12 +219,32 @@ def run_contract_pipeline(
         "verification_results": [],
         "iteration_count": 0,
         "circuit_breaker_triggered": False,
+        "code_content": "",
+        "file_path": "",
         "hitl_required": False,
         "hitl_reason": None,
         "git_patch": None,
         "status": "initialized",
         "error": None,
     }
+
+
+def run_contract_pipeline(
+    prompt: str,
+    workspace_path: str = "./workspace",
+    max_retries: int = 2,
+    thread_id: str | None = None,
+) -> ProjectState:
+    """Synchronously execute the contract pipeline to completion."""
+    app = create_contract_pipeline()
+    session_id = thread_id or str(uuid.uuid4())
+
+    initial_state = initial_project_state(
+        prompt=prompt,
+        workspace_path=workspace_path,
+        max_retries=max_retries,
+        thread_id=session_id,
+    )
 
     config = {"configurable": {"thread_id": session_id}}
     result_state = app.invoke(initial_state, config=config)

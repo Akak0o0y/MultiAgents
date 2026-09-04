@@ -1,7 +1,7 @@
 """Unit tests for SKILL.md and plugin loader."""
 
-import pytest
 from pathlib import Path
+
 from cagent.skills.loader import SkillLoader
 from cagent.skills.registry import SkillRegistry
 

@@ -1,8 +1,8 @@
 """Multimodal Agentic Vision & UI Inspector Engine (Claude Computer Use & OpenAI Vision parity)."""
 
-import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -22,9 +22,9 @@ class VisualBoundingBox(BaseModel):
 class VisualInspectionReport(BaseModel):
     screenshot_path: str
     total_elements_detected: int
-    bounding_boxes: List[VisualBoundingBox] = Field(default_factory=list)
+    bounding_boxes: list[VisualBoundingBox] = Field(default_factory=list)
     visual_stability_score: float = 1.0
-    detected_alerts: List[str] = Field(default_factory=list)
+    detected_alerts: list[str] = Field(default_factory=list)
 
 
 class VisionEngine:
@@ -33,7 +33,7 @@ class VisionEngine:
     def __init__(self) -> None:
         pass
 
-    def extract_bounding_boxes_from_dom(self, elements: List[Dict[str, Any]]) -> List[VisualBoundingBox]:
+    def extract_bounding_boxes_from_dom(self, elements: list[dict[str, Any]]) -> list[VisualBoundingBox]:
         """Convert interactive element metadata into pixel coordinates for vision models."""
         boxes = []
         for idx, el in enumerate(elements):
@@ -60,7 +60,7 @@ class VisionEngine:
 
     def compare_visual_diff(
         self, before_screenshot: str, after_screenshot: str
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Compare visual state of UI before and after agent code modifications.
         Returns layout stability and pixel change metrics.
@@ -90,7 +90,7 @@ class VisionEngine:
         }
 
     def generate_inspection_report(
-        self, screenshot_path: str, elements: List[Dict[str, Any]]
+        self, screenshot_path: str, elements: list[dict[str, Any]]
     ) -> VisualInspectionReport:
         """Build full visual perception report."""
         boxes = self.extract_bounding_boxes_from_dom(elements)

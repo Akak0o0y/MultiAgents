@@ -1,7 +1,7 @@
 """Skill Registry and Lifecycle Dispatcher for MultiAgents."""
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
 from cagent.skills.base import BaseSkill
 from cagent.skills.claude_mem import ClaudeMemSkill
@@ -14,7 +14,7 @@ class SkillRegistry:
     _instance: Optional["SkillRegistry"] = None
 
     def __init__(self) -> None:
-        self._skills: Dict[str, BaseSkill] = {}
+        self._skills: dict[str, BaseSkill] = {}
         # Register built-in default skills
         self.register(ClaudeMemSkill())
         self.register(ECCSkill())
@@ -30,11 +30,11 @@ class SkillRegistry:
         """Register a new skill in the registry."""
         self._skills[skill.name.lower()] = skill
 
-    def get_skill(self, name: str) -> Optional[BaseSkill]:
+    def get_skill(self, name: str) -> BaseSkill | None:
         """Retrieve a registered skill by name."""
         return self._skills.get(name.lower())
 
-    def list_skills(self) -> List[Dict[str, Any]]:
+    def list_skills(self) -> list[dict[str, Any]]:
         """List all registered skills and their active status."""
         return [skill.get_info() for skill in self._skills.values()]
 
@@ -56,9 +56,9 @@ class SkillRegistry:
 
     # ------------------ Lifecycle Dispatchers ------------------
 
-    def dispatch_pipeline_start(self, prompt: str, workspace: Path) -> Dict[str, Any]:
+    def dispatch_pipeline_start(self, prompt: str, workspace: Path) -> dict[str, Any]:
         """Dispatch on_pipeline_start to all active skills and aggregate results."""
-        aggregated: Dict[str, Any] = {}
+        aggregated: dict[str, Any] = {}
         for skill in self._skills.values():
             if skill.enabled:
                 res = skill.on_pipeline_start(prompt, workspace)
@@ -82,7 +82,7 @@ class SkillRegistry:
                 current = skill.on_code_generation(prompt, current, target_file, workspace)
         return current
 
-    def dispatch_verification(self, passed: bool, errors: List[str], workspace: Path) -> Tuple[bool, List[str]]:
+    def dispatch_verification(self, passed: bool, errors: list[str], workspace: Path) -> tuple[bool, list[str]]:
         """Dispatch verification events to active skills."""
         cur_passed, cur_errors = passed, errors
         for skill in self._skills.values():
@@ -90,9 +90,9 @@ class SkillRegistry:
                 cur_passed, cur_errors = skill.on_verification(cur_passed, cur_errors, workspace)
         return cur_passed, cur_errors
 
-    def dispatch_pipeline_complete(self, state: Dict[str, Any], workspace: Path) -> Dict[str, Any]:
+    def dispatch_pipeline_complete(self, state: dict[str, Any], workspace: Path) -> dict[str, Any]:
         """Dispatch completion events (e.g. episodic memory persistence)."""
-        aggregated: Dict[str, Any] = {}
+        aggregated: dict[str, Any] = {}
         for skill in self._skills.values():
             if skill.enabled:
                 res = skill.on_pipeline_complete(state, workspace)

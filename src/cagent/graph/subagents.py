@@ -1,11 +1,10 @@
 """Hierarchical Subagent Dispatcher for Specialized Swarm Execution."""
 
-import asyncio
 import time
 import uuid
 from enum import Enum
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
+
 from pydantic import BaseModel, Field
 
 from cagent.graph.mcts_engine import MCTSBranchingEngine, SpeculativeBranch
@@ -28,7 +27,7 @@ class SubagentTask(BaseModel):
     goal: str
     workspace_path: str = "./workspace"
     status: str = "pending"
-    result: Optional[Dict[str, Any]] = None
+    result: dict[str, Any] | None = None
     created_at: float = Field(default_factory=time.time)
     duration_ms: float = 0.0
 
@@ -39,7 +38,7 @@ class SubagentDispatcher:
     _instance: Optional["SubagentDispatcher"] = None
 
     def __init__(self) -> None:
-        self.active_subagents: Dict[str, SubagentTask] = {}
+        self.active_subagents: dict[str, SubagentTask] = {}
 
     @classmethod
     def get_instance(cls) -> "SubagentDispatcher":
@@ -54,7 +53,7 @@ class SubagentDispatcher:
         title: str,
         goal: str,
         workspace: str = "./workspace",
-        extra_params: Optional[Dict[str, Any]] = None,
+        extra_params: dict[str, Any] | None = None,
     ) -> SubagentTask:
         """Spawn and execute a specialized subagent asynchronously."""
         task = SubagentTask(
@@ -129,6 +128,6 @@ class SubagentDispatcher:
         task.duration_ms = (time.time() - start_t) * 1000
         return task
 
-    def list_subagents(self) -> List[Dict[str, Any]]:
+    def list_subagents(self) -> list[dict[str, Any]]:
         """List active and historical subagent tasks."""
         return [task.model_dump() for task in self.active_subagents.values()]

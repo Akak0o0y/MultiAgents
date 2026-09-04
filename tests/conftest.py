@@ -1,14 +1,13 @@
 """Pytest shared fixtures and test configuration."""
 
-import os
 import shutil
 import tempfile
+from collections.abc import Generator
 from pathlib import Path
-from typing import Generator
 
 import pytest
 
-from cagent.graph.state import ComplexityTier, ContractData, ContractType
+from cagent.graph.state import ContractData, ContractType
 
 
 @pytest.fixture

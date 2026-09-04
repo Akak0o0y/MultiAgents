@@ -1,7 +1,7 @@
 """Unit tests for RulesEngine and RepoMapGenerator."""
 
-import pytest
 from pathlib import Path
+
 from cagent.rules.engine import RepoMapGenerator, RulesEngine
 
 

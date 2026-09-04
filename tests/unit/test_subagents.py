@@ -1,6 +1,7 @@
 """Unit tests for Hierarchical Subagents dispatcher."""
 
 import pytest
+
 from cagent.graph.subagents import SubagentDispatcher, SubagentType
 
 

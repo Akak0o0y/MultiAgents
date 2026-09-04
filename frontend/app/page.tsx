@@ -85,508 +85,9 @@ interface ModelPriceInfo {
   badge: string;
 }
 
-const MODEL_SPECS: Record<string, ModelPriceInfo> = {
-  // OpenRouter Multi-Model Router (300+ models)
-  "openrouter/deepseek/deepseek-coder": {
-    name: "OpenRouter: DeepSeek Coder V2.5",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.14 / 1M",
-    outputCost: "$0.28 / 1M",
-    context: "128K",
-    badge: "$0.14 in / $0.28 out",
-  },
-  "openrouter/qwen/qwen-2.5-coder-32b-instruct": {
-    name: "OpenRouter: Qwen 2.5 Coder 32B",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.07 / 1M",
-    outputCost: "$0.14 / 1M",
-    context: "128K",
-    badge: "$0.07 in / $0.14 out",
-  },
-  "openrouter/meta-llama/llama-3.1-70b-instruct": {
-    name: "OpenRouter: Llama 3.1 70B",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$0.35 / 1M",
-    outputCost: "$0.40 / 1M",
-    context: "128K",
-    badge: "$0.35 in / $0.40 out",
-  },
-  "openrouter/meta-llama/llama-3.1-405b-instruct": {
-    name: "OpenRouter: Llama 3.1 405B Frontier",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$2.00 / 1M",
-    context: "128K",
-    badge: "$2.00 in / $2.00 out",
-  },
-  "openrouter/anthropic/claude-3.5-sonnet": {
-    name: "OpenRouter: Claude 3.5 Sonnet",
-    provider: "OpenRouter Gateway",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "$3.00 in / $15.00 out",
-  },
-
-  // Direct OpenAI Frontier Fleet
-  "openai/o3-mini": {
-    name: "OpenAI: o3-mini (High-Speed Reasoning)",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$1.10 / 1M",
-    outputCost: "$4.40 / 1M",
-    context: "200K",
-    badge: "$1.10 in / $4.40 out",
-  },
-  "openai/o1": {
-    name: "OpenAI: o1 Flagship Reasoning",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$15.00 / 1M",
-    outputCost: "$60.00 / 1M",
-    context: "200K",
-    badge: "o1 Flagship",
-  },
-  "openai/o1-mini": {
-    name: "OpenAI: o1-mini Fast Reasoning",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$1.10 / 1M",
-    outputCost: "$4.40 / 1M",
-    context: "128K",
-    badge: "$1.10 in / $4.40 out",
-  },
-  "openai/gpt-4o": {
-    name: "OpenAI: GPT-4o Multimodal Flagship",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$2.50 / 1M",
-    outputCost: "$10.00 / 1M",
-    context: "128K",
-    badge: "$2.50 in / $10.00 out",
-  },
-  "openai/gpt-4o-mini": {
-    name: "OpenAI: GPT-4o-mini Ultra Fast",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$0.15 / 1M",
-    outputCost: "$0.60 / 1M",
-    context: "128K",
-    badge: "$0.15 in / $0.60 out",
-  },
-  "gpt-4o": {
-    name: "Direct: OpenAI GPT-4o",
-    provider: "OpenAI",
-    isFree: false,
-    inputCost: "$2.50 / 1M",
-    outputCost: "$10.00 / 1M",
-    context: "128K",
-    badge: "$2.50 in / $10.00 out",
-  },
-
-  // Direct Anthropic Claude Fleet
-  "anthropic/claude-3-7-sonnet": {
-    name: "Anthropic: Claude 3.7 Sonnet (Hybrid Reasoning)",
-    provider: "Anthropic",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "Hybrid Reasoning",
-  },
-  "anthropic/claude-3-5-sonnet-20241022": {
-    name: "Anthropic: Claude 3.5 Sonnet v2 (Best Coding)",
-    provider: "Anthropic",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "SOTA Coding",
-  },
-  "anthropic/claude-3-5-haiku": {
-    name: "Anthropic: Claude 3.5 Haiku",
-    provider: "Anthropic",
-    isFree: false,
-    inputCost: "$0.80 / 1M",
-    outputCost: "$4.00 / 1M",
-    context: "200K",
-    badge: "$0.80 in / $4.00 out",
-  },
-  "anthropic/claude-3-opus": {
-    name: "Anthropic: Claude 3 Opus",
-    provider: "Anthropic",
-    isFree: false,
-    inputCost: "$15.00 / 1M",
-    outputCost: "$75.00 / 1M",
-    context: "200K",
-    badge: "Opus Flagship",
-  },
-  "claude-3-5-sonnet": {
-    name: "Direct: Anthropic Claude 3.5 Sonnet",
-    provider: "Anthropic",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "$3.00 in / $15.00 out",
-  },
-
-  // Direct Google Gemini Fleet
-  "gemini/gemini-2.5-pro": {
-    name: "Google Gemini: 2.5 Pro (Thinking & Reasoning)",
-    provider: "Google Gemini",
-    isFree: false,
-    inputCost: "$1.25 / 1M",
-    outputCost: "$5.00 / 1M",
-    context: "2,000,000",
-    badge: "2M Context",
-  },
-  "gemini/gemini-2.0-flash": {
-    name: "Google Gemini: 2.0 Flash",
-    provider: "Google Gemini",
-    isFree: true,
-    inputCost: "$0.10 / 1M",
-    outputCost: "$0.40 / 1M",
-    context: "1,000,000",
-    badge: "FREE Tier / Realtime",
-  },
-  "gemini/gemini-2.0-flash-thinking": {
-    name: "Google Gemini: 2.0 Flash Thinking",
-    provider: "Google Gemini",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "1,000,000",
-    badge: "FREE (Experimental)",
-  },
-  "gemini/gemini-1.5-pro": {
-    name: "Google Gemini: 1.5 Pro",
-    provider: "Google Gemini",
-    isFree: false,
-    inputCost: "$1.25 / 1M",
-    outputCost: "$5.00 / 1M",
-    context: "2,000,000",
-    badge: "2M Massive Window",
-  },
-  "gemini/gemini-1.5-flash": {
-    name: "Google Gemini: 1.5 Flash",
-    provider: "Google Gemini",
-    isFree: true,
-    inputCost: "$0.075 / 1M",
-    outputCost: "$0.30 / 1M",
-    context: "1,000,000",
-    badge: "FREE Tier / $0.075",
-  },
-  "gemini-1.5-flash": {
-    name: "Direct: Google Gemini 1.5 Flash",
-    provider: "Google Gemini",
-    isFree: true,
-    inputCost: "$0.075 / 1M",
-    outputCost: "$0.30 / 1M",
-    context: "1,000,000",
-    badge: "FREE Tier Available",
-  },
-
-  // Direct DeepSeek & Mistral & xAI & Cohere
-  "deepseek/deepseek-reasoner": {
-    name: "DeepSeek Direct: DeepSeek R1 Reasoner",
-    provider: "DeepSeek",
-    isFree: false,
-    inputCost: "$0.55 / 1M",
-    outputCost: "$2.19 / 1M",
-    context: "128K",
-    badge: "Direct R1 API",
-  },
-  "deepseek/deepseek-chat": {
-    name: "DeepSeek Direct: DeepSeek V3 Chat",
-    provider: "DeepSeek",
-    isFree: false,
-    inputCost: "$0.27 / 1M",
-    outputCost: "$1.10 / 1M",
-    context: "128K",
-    badge: "Direct V3 API",
-  },
-  "mistral/mistral-large-latest": {
-    name: "Mistral Direct: Mistral Large 2 (123B)",
-    provider: "Mistral AI",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$6.00 / 1M",
-    context: "128K",
-    badge: "123B Direct",
-  },
-  "mistral/codestral-latest": {
-    name: "Mistral Direct: Codestral 22B",
-    provider: "Mistral AI",
-    isFree: false,
-    inputCost: "$0.20 / 1M",
-    outputCost: "$0.60 / 1M",
-    context: "32K",
-    badge: "Codestral Direct",
-  },
-  "xai/grok-2": {
-    name: "xAI Direct: Grok 2 Flagship",
-    provider: "xAI",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$10.00 / 1M",
-    context: "128K",
-    badge: "xAI Grok",
-  },
-  "cohere/command-r-plus": {
-    name: "Cohere Direct: Command R+",
-    provider: "Cohere",
-    isFree: false,
-    inputCost: "$2.50 / 1M",
-    outputCost: "$10.00 / 1M",
-    context: "128K",
-    badge: "Command R+",
-  },
-
-
-  // OpenCode Cloud & Local High-Parameter Models
-  "opencode/deepseek-r1-671b": {
-    name: "OpenCode: DeepSeek R1 (671B Reasoning Flagship)",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$0.55 / 1M",
-    outputCost: "$2.19 / 1M",
-    context: "128K",
-    badge: "671B Reasoning",
-  },
-  "opencode/deepseek-v3-671b": {
-    name: "OpenCode: DeepSeek V3 (671B MoE)",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$0.27 / 1M",
-    outputCost: "$1.10 / 1M",
-    context: "128K",
-    badge: "671B MoE",
-  },
-  "opencode/qwen-2.5-coder-72b": {
-    name: "OpenCode: Qwen 2.5 Coder 72B Instruct",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$0.35 / 1M",
-    outputCost: "$0.70 / 1M",
-    context: "128K",
-    badge: "72B Heavyweight",
-  },
-  "opencode/llama-3.3-70b": {
-    name: "OpenCode: Meta Llama 3.3 70B Instruct",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$0.40 / 1M",
-    outputCost: "$0.80 / 1M",
-    context: "128K",
-    badge: "70B SOTA",
-  },
-  "opencode/llama-3.1-405b": {
-    name: "OpenCode: Meta Llama 3.1 405B Frontier",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$2.00 / 1M",
-    context: "128K",
-    badge: "405B Flagship",
-  },
-  "opencode/claude-3-7-sonnet": {
-    name: "OpenCode: Claude 3.7 Sonnet (Hybrid Reasoning)",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "Hybrid Reasoning",
-  },
-  "opencode/claude-3-5-sonnet": {
-    name: "OpenCode: Claude 3.5 Sonnet",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$3.00 / 1M",
-    outputCost: "$15.00 / 1M",
-    context: "200K",
-    badge: "$3.00 / $15.00",
-  },
-  "opencode/mistral-large-2": {
-    name: "OpenCode: Mistral Large 2 (123B)",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$2.00 / 1M",
-    outputCost: "$6.00 / 1M",
-    context: "128K",
-    badge: "123B Flagship",
-  },
-  "opencode/codestral-22b": {
-    name: "OpenCode: Codestral 22B",
-    provider: "OpenCode",
-    isFree: false,
-    inputCost: "$0.20 / 1M",
-    outputCost: "$0.60 / 1M",
-    context: "32K",
-    badge: "22B Code Specialist",
-  },
-  "opencode/qwen-2.5-coder-32b": {
-    name: "OpenCode: Qwen 2.5 Coder 32B",
-    provider: "OpenCode",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "FREE (Local) / Cloud",
-  },
-  "opencode/deepseek-coder": {
-    name: "OpenCode: DeepSeek Coder V2.5",
-    provider: "OpenCode",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "FREE (Local) / Cloud",
-  },
-  "opencode/build-agent": {
-    name: "OpenCode: Autonomous Build Agent",
-    provider: "OpenCode",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "64K",
-    badge: "FREE ($0.00)",
-  },
-  "opencode-headless": {
-    name: "OpenCode: Headless Core",
-    provider: "OpenCode",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "FREE ($0.00)",
-  },
-
-  // Hugging Face Hub High-Parameter Flagship Models
-  "huggingface/deepseek-ai/DeepSeek-R1": {
-    name: "HuggingFace: DeepSeek-R1 (671B Reasoning)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "671B Open Weights",
-  },
-  "huggingface/deepseek-ai/DeepSeek-V3": {
-    name: "HuggingFace: DeepSeek-V3 (671B MoE)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "671B Open Weights",
-  },
-  "huggingface/deepseek-ai/DeepSeek-Coder-V2-Instruct": {
-    name: "HuggingFace: DeepSeek Coder V2 (236B MoE)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "236B MoE",
-  },
-  "huggingface/Qwen/Qwen2.5-Coder-72B-Instruct": {
-    name: "HuggingFace: Qwen 2.5 Coder 72B Instruct",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "72B Open Weights",
-  },
-  "huggingface/meta-llama/Llama-3.3-70B-Instruct": {
-    name: "HuggingFace: Llama 3.3 70B Instruct",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "70B Open Weights",
-  },
-  "huggingface/meta-llama/Meta-Llama-3.1-405B-Instruct": {
-    name: "HuggingFace: Llama 3.1 405B Frontier",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "405B Flagship",
-  },
-  "huggingface/mistralai/Mistral-Large-Instruct-2411": {
-    name: "HuggingFace: Mistral Large 2411 (123B)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "123B Flagship",
-  },
-  "huggingface/mistralai/Codestral-22B-v0.1": {
-    name: "HuggingFace: Codestral 22B",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "32K",
-    badge: "22B Code Specialist",
-  },
-  "huggingface/google/gemma-2-27b-it": {
-    name: "HuggingFace: Google Gemma 2 27B Instruct",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "8K",
-    badge: "27B Open Weights",
-  },
-  "huggingface/Qwen/Qwen2.5-Coder-32B-Instruct": {
-    name: "HuggingFace: Qwen 2.5 Coder 32B Instruct",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "32B Open Weights",
-  },
-  "huggingface/Qwen/Qwen2.5-Coder-7B-Instruct": {
-    name: "HuggingFace: Qwen 2.5 Coder 7B (Local)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "32K",
-    badge: "FREE (Local)",
-  },
-  "huggingface/meta-llama/Meta-Llama-3.1-8B-Instruct": {
-    name: "HuggingFace: Llama 3.1 8B (Local)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "128K",
-    badge: "FREE (Local)",
-  },
-  "huggingface/mistralai/Mistral-7B-Instruct-v0.3": {
-    name: "HuggingFace: Mistral 7B (Local)",
-    provider: "HuggingFace",
-    isFree: true,
-    inputCost: "$0.00 / 1M",
-    outputCost: "$0.00 / 1M",
-    context: "32K",
-    badge: "FREE (Local)",
-  },
-};
+// Model pricing lives server-side in MODEL_PRICING_CATALOG (src/cagent/main.py)
+// and reaches the UI through /api/models/catalog and /api/models/live. A second
+// hand-maintained copy used to live here and drifted from the server's.
 
 
 
@@ -602,17 +103,6 @@ interface LiveModel {
   description: string;
 }
 
-const DEFAULT_MODELS_FALLBACK: LiveModel[] = Object.entries(MODEL_SPECS).map(([id, info]) => ({
-  id,
-  name: info.name,
-  provider: info.provider,
-  is_free: info.isFree,
-  input_cost_per_1m: info.isFree ? 0.0 : 1.0,
-  output_cost_per_1m: info.isFree ? 0.0 : 2.0,
-  context_window: info.context,
-  badge: info.badge,
-  description: info.name,
-}));
 
 export default function MissionControlDashboard() {
 
@@ -765,6 +255,21 @@ export default function MissionControlDashboard() {
   }, [activeTab]);
 
 
+  // Seed the model list from the server's catalog so the fleet selector is
+  // populated before the slower multi-provider live sync returns. The client no
+  // longer carries its own copy of the pricing table.
+  const fetchModelCatalog = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8000/api/models/catalog");
+      const data = await res.json();
+      if (data.models && Array.isArray(data.models)) {
+        setLiveModels((prev) => (prev.length > 0 ? prev : data.models));
+      }
+    } catch (err) {
+      console.warn("Could not fetch model catalog:", err);
+    }
+  };
+
   const syncLiveModels = async (keysToUse?: Record<string, string>) => {
     setIsSyncingModels(true);
     try {
@@ -786,6 +291,7 @@ export default function MissionControlDashboard() {
   };
 
   useEffect(() => {
+    fetchModelCatalog();
     try {
       const saved = localStorage.getItem("cagent_api_keys");
       if (saved) {
@@ -826,12 +332,7 @@ export default function MissionControlDashboard() {
       };
     }
 
-    // 2. Check exact match in MODEL_SPECS
-    if (MODEL_SPECS[modelId]) {
-      return MODEL_SPECS[modelId];
-    }
-
-    // 3. Normalized fuzzy search in liveModels & MODEL_SPECS
+    // 2. Normalized fuzzy search across the server-supplied catalog
     const cleanId = modelId.toLowerCase().replace(/^(openai|anthropic|gemini|deepseek|mistral|xai|cohere|opencode|huggingface|openrouter)\//, "");
     const fuzzyLive = liveModels.find((m) => m.id.toLowerCase().includes(cleanId) || cleanId.includes(m.id.toLowerCase().replace(/^[^\/]+\//, "")));
     if (fuzzyLive) {
@@ -846,12 +347,7 @@ export default function MissionControlDashboard() {
       };
     }
 
-    const fuzzySpecKey = Object.keys(MODEL_SPECS).find((k) => k.toLowerCase().includes(cleanId) || cleanId.includes(k.toLowerCase()));
-    if (fuzzySpecKey) {
-      return MODEL_SPECS[fuzzySpecKey];
-    }
-
-    // 4. Default Heuristic
+    // 3. Default Heuristic
     const isFree = modelId.includes(":free") || modelId.includes("opencode") || modelId.includes("local");
     return {
       name: modelId,
@@ -1210,12 +706,13 @@ export default function MissionControlDashboard() {
                     prev.map((a, i) => ({ ...a, status: i === 0 ? "completed" : i === 1 ? "active" : "idle" }))
                   );
                 } else if (
-
-
-                  (agentKey.includes("worker") || agentKey === "worker_execution" || agentKey === "worker_node") &&
-                  !processedStages.has("worker")
+                  // Every worker event renders. This branch used to be gated on
+                  // processedStages, so in a multi-task run only the first worker
+                  // ever appeared and later files were generated invisibly.
+                  agentKey.includes("worker") ||
+                  agentKey === "worker_execution" ||
+                  agentKey === "worker_node"
                 ) {
-                  processedStages.add("worker");
                   const workerName = agents[1]?.name || "OpenCode Builder";
                   const targetFile = parsed.data?.file_path || "src/service.py";
                   const codeSnippet = parsed.data?.code_content || "";
@@ -1254,9 +751,9 @@ export default function MissionControlDashboard() {
                     prev.map((a, i) => ({ ...a, status: i === 2 ? "active" : "completed" }))
                   );
                   fetchWorkspaceFiles();
-                } else if ((agentKey.includes("verif") || agentKey.includes("check")) && !processedStages.has("verifier")) {
-
-                  processedStages.add("verifier");
+                } else if (agentKey.includes("verif") || agentKey.includes("check")) {
+                  // Ungated for the same reason: the refactor loop can run the
+                  // verifier up to three times and each verdict matters.
                   const verifierName = agents[2]?.name || "Pytest Verifier";
                   setTerminalLogs((prev) => [
                     ...prev,
@@ -2332,7 +1829,7 @@ export default function MissionControlDashboard() {
                   const isCustom = customModelMode[index] || false;
 
                   // Filter live models for selector
-                  const filteredModels = (liveModels.length > 0 ? liveModels : DEFAULT_MODELS_FALLBACK).filter((m) => {
+                  const filteredModels = liveModels.filter((m) => {
 
                     const matchesProvider =
                       providerFilter === "all"
@@ -2431,7 +1928,7 @@ export default function MissionControlDashboard() {
                                 value={agent.model}
                                 onChange={(e) => {
                                   const newModel = e.target.value;
-                                  const targetModel = liveModels.find((m) => m.id === newModel) || MODEL_SPECS[newModel];
+                                  const targetModel = liveModels.find((m) => m.id === newModel);
                                   const newProvider = targetModel?.provider || agent.provider;
                                   setAgents((prev) => {
                                     const next = [...prev];

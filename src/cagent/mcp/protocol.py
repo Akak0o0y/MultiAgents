@@ -1,7 +1,8 @@
 """JSON-RPC 2.0 Protocol schemas for Model Context Protocol (MCP)."""
 
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -18,42 +19,42 @@ class MCPMethod(str, Enum):
 
 class JSONRPCRequest(BaseModel):
     jsonrpc: str = "2.0"
-    id: Union[str, int]
+    id: str | int
     method: str
-    params: Optional[Dict[str, Any]] = None
+    params: dict[str, Any] | None = None
 
 
 class JSONRPCResponse(BaseModel):
     jsonrpc: str = "2.0"
-    id: Union[str, int]
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[Dict[str, Any]] = None
+    id: str | int
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
 
 
 class MCPToolInputSchema(BaseModel):
     type: str = "object"
-    properties: Dict[str, Any] = Field(default_factory=dict)
-    required: List[str] = Field(default_factory=list)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    required: list[str] = Field(default_factory=list)
 
 
 class MCPToolDefinition(BaseModel):
     name: str
-    description: Optional[str] = ""
+    description: str | None = ""
     inputSchema: MCPToolInputSchema = Field(default_factory=MCPToolInputSchema)
 
 
 class MCPResourceDefinition(BaseModel):
     uri: str
     name: str
-    description: Optional[str] = None
-    mimeType: Optional[str] = None
+    description: str | None = None
+    mimeType: str | None = None
 
 
 class MCPServerConfig(BaseModel):
     name: str
-    command: Optional[str] = None
-    args: List[str] = Field(default_factory=list)
-    env: Dict[str, str] = Field(default_factory=dict)
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
     transport: str = "stdio"  # stdio or sse
-    url: Optional[str] = None  # for sse transport
+    url: str | None = None  # for sse transport
     enabled: bool = True

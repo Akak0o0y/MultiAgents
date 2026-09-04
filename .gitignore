@@ -95,3 +95,19 @@ paper/*.log
 paper/*.out
 paper/*.synctex.gz
 paper/*.pdf
+
+# Generated agent workspaces (output of running cagent, not source)
+workspace/
+workspace_*/
+workspac/
+.workspace/
+
+# Local analysis snapshots and bundles
+.ruff_baseline/
+*.zip
+paper_arxiv.tar.gz
+demo_predictions.jsonl
+swe_predictions_test.jsonl
+
+# Editor/plugin skill caches (not project source)
+.agents/

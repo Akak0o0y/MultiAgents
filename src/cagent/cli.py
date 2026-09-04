@@ -1,9 +1,7 @@
 """Typer CLI entrypoint for MultiAgents (`cagent`)."""
 
-import os
 import sys
 from pathlib import Path
-from typing import Optional
 
 # Reconfigure stdout/stderr for safe UTF-8 output on Windows consoles
 if hasattr(sys.stdout, "reconfigure"):
@@ -14,12 +12,12 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 import typer
-from rich import print as rprint
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from cagent._version import __version__
 from cagent.benchmarks.swe_runner import SWEBenchRunner
 from cagent.graph.pipeline import run_contract_pipeline
 from cagent.graph.verifier import DeterministicVerifier
@@ -43,7 +41,7 @@ def build(
     """Execute the full Contract-Driven Multi-Agent graph pipeline."""
     console.print(
         Panel(
-            f"[bold cyan]MultiAgents (contract-agent v2.0.0)[/bold cyan]\n"
+            f"[bold cyan]MultiAgents (contract-agent v{__version__})[/bold cyan]\n"
             f"[yellow]Task:[/yellow] {prompt}\n"
             f"[yellow]Workspace:[/yellow] {workspace} | [yellow]Circuit Breaker K:[/yellow] {max_retries}",
             title="Contract Graph Execution",
@@ -97,7 +95,7 @@ def build(
 def verify(
     workspace: str = typer.Option(".", "--workspace", "-w", help="Workspace path to verify"),
     compiler: str = typer.Option("auto", "--compiler", "-c", help="Compiler/tool (auto, tsc, pytest, cargo, ruff)"),
-    custom_cmd: Optional[str] = typer.Option(None, "--cmd", help="Custom verification command to execute"),
+    custom_cmd: str | None = typer.Option(None, "--cmd", help="Custom verification command to execute"),
     security: bool = typer.Option(False, "--security", "-s", help="Run Semgrep and Bandit AST security scans"),
 ) -> None:
     """Run zero-token deterministic compilation, test checks, and security gates in workspace."""
@@ -156,7 +154,7 @@ def export_dpo(
         Panel(
             f"[bold green][DPO FLYWHEEL][/bold green] Initialized dataset distillation exporter.\n"
             f"[yellow]Destination:[/yellow] {output}\n"
-            f"[yellow]Files:[/yellow] cagent_dpo_pairs.jsonl, cagent_sft_traces.jsonl",
+            f"[yellow]Files:[/yellow] {exporter.dpo_file.name}, {exporter.sft_file.name}",
             title="DPO / GRPO Dataset Exporter",
             border_style="green",
         )
@@ -319,6 +317,7 @@ def list_mcp_servers_cli() -> None:
 def list_mcp_tools_cli() -> None:
     """List all tools discovered across active MCP servers."""
     import asyncio
+
     from cagent.mcp.manager import MCPManager
 
     tools = asyncio.run(MCPManager.get_instance().get_all_tools())
@@ -345,6 +344,7 @@ def run_browser_cli(
 ) -> None:
     """Execute an autonomous visual goal in the browser."""
     import asyncio
+
     from cagent.sandbox.browser_subagent import BrowserWebAgent
 
     console.print(f"[bold cyan][BROWSER AGENT] Starting goal:[/bold cyan] [yellow]{goal}[/yellow] at {url}")
@@ -384,6 +384,7 @@ def dispatch_subagent_cli(
 ) -> None:
     """Dispatch a specialized subagent task."""
     import asyncio
+
     from cagent.graph.subagents import SubagentDispatcher, SubagentType
 
     try:
@@ -481,7 +482,13 @@ def inspect_vision_cli(
 
 @cli.command("serve")
 def serve(
-    host: str = typer.Option("0.0.0.0", "--host", "-h", help="Binding host address"),
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        "-h",
+        help="Binding host address. Defaults to loopback; the API has no "
+        "authentication, so pass --host 0.0.0.0 only on a trusted network.",
+    ),
     port: int = typer.Option(8000, "--port", "-p", help="Binding port number"),
 ) -> None:
     """Launch the FastAPI SSE Telemetry Server."""

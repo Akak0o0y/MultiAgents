@@ -1,8 +1,7 @@
 """Headless Playwright Visual Regression and DOM Integrity Verifier."""
 
-import asyncio
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 
 class VisualPlaywrightVerifier:
@@ -16,10 +15,10 @@ class VisualPlaywrightVerifier:
 
     async def run_visual_audit(
         self, screenshot_path: str = "./workspace/ui_audit.png"
-    ) -> Tuple[bool, List[str], Dict[str, Any]]:
+    ) -> tuple[bool, list[str], dict[str, Any]]:
         """Executes full headless browser audit with console interceptors and screenshot capture."""
-        errors: List[str] = []
-        metrics: Dict[str, Any] = {
+        errors: list[str] = []
+        metrics: dict[str, Any] = {
             "console_errors_count": 0,
             "hydration_mismatches": 0,
             "page_title": "",

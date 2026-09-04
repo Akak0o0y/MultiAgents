@@ -1,8 +1,8 @@
 """Lifecycle context managers for sandbox execution."""
 
 import os
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator, Optional
 
 from cagent.sandbox.base import AbstractSandboxRunner
 from cagent.sandbox.docker_runner import DockerSandboxManager
@@ -12,7 +12,7 @@ from cagent.sandbox.e2b_runner import E2BSandboxManager
 @asynccontextmanager
 async def get_execution_sandbox(
     workspace_path: str = "./workspace",
-    backend: Optional[str] = None,
+    backend: str | None = None,
     image_name: str = "node:20-slim",
 ) -> AsyncGenerator[AbstractSandboxRunner, None]:
     """Safe asynchronous context manager for sandbox instantiation and teardown.

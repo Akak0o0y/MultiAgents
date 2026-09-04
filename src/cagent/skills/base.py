@@ -1,8 +1,8 @@
 """Base skill definition and lifecycle interfaces for MultiAgents add-on skills."""
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple
 from pathlib import Path
+from typing import Any
 
 
 class BaseSkill(ABC):
@@ -15,7 +15,7 @@ class BaseSkill(ABC):
         self.enabled = True
 
     @abstractmethod
-    def on_pipeline_start(self, prompt: str, workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_start(self, prompt: str, workspace: Path) -> dict[str, Any]:
         """Hook called when the multi-agent pipeline begins execution."""
         pass
 
@@ -30,16 +30,16 @@ class BaseSkill(ABC):
         pass
 
     @abstractmethod
-    def on_verification(self, passed: bool, errors: List[str], workspace: Path) -> Tuple[bool, List[str]]:
+    def on_verification(self, passed: bool, errors: list[str], workspace: Path) -> tuple[bool, list[str]]:
         """Hook called during verification to log metrics, memory, or apply self-healing."""
         pass
 
     @abstractmethod
-    def on_pipeline_complete(self, state: Dict[str, Any], workspace: Path) -> Dict[str, Any]:
+    def on_pipeline_complete(self, state: dict[str, Any], workspace: Path) -> dict[str, Any]:
         """Hook called upon successful completion of the workflow."""
         pass
 
-    def get_info(self) -> Dict[str, Any]:
+    def get_info(self) -> dict[str, Any]:
         """Return metadata describing the skill."""
         return {
             "name": self.name,

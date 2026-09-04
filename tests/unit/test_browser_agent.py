@@ -1,7 +1,9 @@
 """Unit tests for Visual Browser Web Agent."""
 
-import pytest
 from pathlib import Path
+
+import pytest
+
 from cagent.sandbox.browser_subagent import BrowserWebAgent
 
 

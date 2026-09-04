@@ -1,6 +1,5 @@
 """Unit tests for Nous Hermes Cognitive Scratchpad and XML tag protocol."""
 
-import pytest
 from cagent.graph.hermes_protocol import HermesProtocolParser
 
 

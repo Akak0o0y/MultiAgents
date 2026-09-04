@@ -1,7 +1,6 @@
 """E2E tests for the full LangGraph contract pipeline."""
 
 from pathlib import Path
-import pytest
 
 from cagent.graph.pipeline import run_contract_pipeline
 from cagent.graph.state import ComplexityTier

@@ -1,12 +1,12 @@
 """SWE-bench Lite benchmark evaluation runner."""
 
 import json
-import os
 import shutil
 import tempfile
 import time
+from collections.abc import Generator
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any
 
 from cagent.graph.pipeline import run_contract_pipeline
 
@@ -32,7 +32,7 @@ class SWEBenchRunner:
         self.model_name = model_name
         self.max_retries = max_retries
 
-    def load_instances(self, max_instances: Optional[int] = None) -> List[Dict[str, Any]]:
+    def load_instances(self, max_instances: int | None = None) -> list[dict[str, Any]]:
         """Load benchmark instances from HuggingFace datasets or local cache."""
         try:
             from datasets import load_dataset
@@ -41,7 +41,7 @@ class SWEBenchRunner:
             if max_instances:
                 instances = instances[:max_instances]
             return instances
-        except Exception as e:
+        except Exception:
             # Fallback to deterministic sample instance if offline or missing HuggingFace token
             return [
                 {
@@ -54,7 +54,7 @@ class SWEBenchRunner:
                 }
             ][:max_instances or 1]
 
-    def run_instance(self, instance: Dict[str, Any], work_dir: Optional[str] = None) -> Dict[str, Any]:
+    def run_instance(self, instance: dict[str, Any], work_dir: str | None = None) -> dict[str, Any]:
         """Execute the contract pipeline on a single SWE-bench instance."""
         instance_id = instance.get("instance_id", "unknown_instance")
         problem_statement = instance.get("problem_statement", "")
@@ -100,8 +100,8 @@ class SWEBenchRunner:
                     pass
 
     def run_benchmark(
-        self, max_instances: Optional[int] = None
-    ) -> Generator[Dict[str, Any], None, None]:
+        self, max_instances: int | None = None
+    ) -> Generator[dict[str, Any], None, None]:
         """Run benchmark over dataset instances and stream predictions to disk."""
         instances = self.load_instances(max_instances=max_instances)
         self.output_file.parent.mkdir(parents=True, exist_ok=True)

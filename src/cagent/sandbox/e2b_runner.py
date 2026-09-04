@@ -2,7 +2,6 @@
 
 import os
 import time
-from typing import Optional
 
 from cagent.sandbox.base import AbstractSandboxRunner, ExecutionResult
 
@@ -10,7 +9,7 @@ from cagent.sandbox.base import AbstractSandboxRunner, ExecutionResult
 class E2BSandboxManager(AbstractSandboxRunner):
     """Cloud-based E2B isolated sandbox runner using the E2B Code Interpreter SDK."""
 
-    def __init__(self, api_key: Optional[str] = None, template: str = "base"):
+    def __init__(self, api_key: str | None = None, template: str = "base"):
         self.api_key = api_key or os.getenv("E2B_API_KEY")
         self.template = template
         self.sandbox = None
@@ -27,7 +26,7 @@ class E2BSandboxManager(AbstractSandboxRunner):
                 api_key=self.api_key,
             )
         except Exception as e:
-            raise RuntimeError(f"Failed to initialize E2B cloud sandbox: {str(e)}")
+            raise RuntimeError(f"Failed to initialize E2B cloud sandbox: {str(e)}") from e
 
     async def write_file(self, relative_path: str, content: str) -> None:
         """Write file content inside the E2B remote container."""
@@ -42,7 +41,7 @@ class E2BSandboxManager(AbstractSandboxRunner):
         return await self.sandbox.files.read(relative_path)
 
     async def exec_cmd(
-        self, command: str, timeout_seconds: int = 60, env: Optional[dict] = None
+        self, command: str, timeout_seconds: int = 60, env: dict | None = None
     ) -> ExecutionResult:
         """Execute command in remote E2B container."""
         if not self.sandbox:

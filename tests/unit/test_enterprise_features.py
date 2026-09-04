@@ -1,13 +1,11 @@
 """Unit tests for P1 & P2 enterprise superchargers: MCTS, Security Gate, DPO Exporter, Visual Verifier, LSP."""
 
 import asyncio
-import os
 from pathlib import Path
-import pytest
 
-from cagent.graph.verifier import run_security_scan, run_deterministic_checks, DeterministicVerifier
-from cagent.graph.mcts_engine import MCTSBranchingEngine, SpeculativeBranch
 from cagent.benchmarks.dataset_exporter import DatasetDistillationExporter
+from cagent.graph.mcts_engine import MCTSBranchingEngine, SpeculativeBranch
+from cagent.graph.verifier import DeterministicVerifier, run_security_scan
 from cagent.sandbox.visual_verifier import VisualPlaywrightVerifier
 
 

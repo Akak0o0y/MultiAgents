@@ -1,11 +1,8 @@
 """Speculative Monte Carlo Tree Search (MCTS) Parallel Sandbox Branching."""
 
-import asyncio
-from dataclasses import dataclass, field
-import os
-from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from cagent.graph.verifier import run_deterministic_checks
 from cagent.sandbox.base import SandboxEnvironment
@@ -18,13 +15,13 @@ class SpeculativeBranch:
     branch_id: str
     strategy_name: str
     prompt_modifier: str
-    files_written: List[str] = field(default_factory=list)
+    files_written: list[str] = field(default_factory=list)
     pass_rate: float = 0.0
     execution_time_sec: float = 0.0
     ast_lines_count: int = 0
     composite_score: float = 0.0
     verification_passed: bool = False
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 class MCTSBranchingEngine:
@@ -49,7 +46,7 @@ class MCTSBranchingEngine:
         },
     ]
 
-    def __init__(self, sandbox: Optional[SandboxEnvironment] = None, max_branches: int = 3):
+    def __init__(self, sandbox: SandboxEnvironment | None = None, max_branches: int = 3):
         self.sandbox = sandbox
         self.max_branches = max_branches
 
@@ -80,7 +77,7 @@ class MCTSBranchingEngine:
             full_path = Path(workspace_dir) / fpath.lstrip("/")
             try:
                 if full_path.exists():
-                    with open(full_path, "r", encoding="utf-8", errors="replace") as f:
+                    with open(full_path, encoding="utf-8", errors="replace") as f:
                         lines_count += len(f.readlines())
             except Exception:
                 pass
@@ -108,9 +105,9 @@ class MCTSBranchingEngine:
 
     async def select_and_merge_winning_branch(
         self,
-        branches: List[SpeculativeBranch],
+        branches: list[SpeculativeBranch],
         target_workspace: str,
-    ) -> Optional[SpeculativeBranch]:
+    ) -> SpeculativeBranch | None:
         """Picks the branch with the highest composite score and applies it to the main workspace."""
         valid_branches = [b for b in branches if b.verification_passed]
         candidates = valid_branches if valid_branches else branches

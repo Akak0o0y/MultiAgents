@@ -2,10 +2,10 @@
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 from cagent.mcp.client import MCPClient
-from cagent.mcp.protocol import MCPServerConfig, MCPToolDefinition
+from cagent.mcp.protocol import MCPServerConfig
 
 
 class MCPManager:
@@ -13,14 +13,14 @@ class MCPManager:
 
     _instance: Optional["MCPManager"] = None
 
-    def __init__(self, config_file: Optional[str] = None) -> None:
+    def __init__(self, config_file: str | None = None) -> None:
         self.config_file = config_file or "mcp_config.json"
-        self._servers: Dict[str, MCPServerConfig] = {}
-        self._clients: Dict[str, MCPClient] = {}
+        self._servers: dict[str, MCPServerConfig] = {}
+        self._clients: dict[str, MCPClient] = {}
         self._load_default_servers()
 
     @classmethod
-    def get_instance(cls, config_file: Optional[str] = None) -> "MCPManager":
+    def get_instance(cls, config_file: str | None = None) -> "MCPManager":
         """Singleton accessor."""
         if cls._instance is None:
             cls._instance = MCPManager(config_file)
@@ -75,11 +75,11 @@ class MCPManager:
         self._servers[config.name] = config
         self._clients[config.name] = MCPClient(config)
 
-    def get_server_config(self, name: str) -> Optional[MCPServerConfig]:
+    def get_server_config(self, name: str) -> MCPServerConfig | None:
         """Get configuration for a specific server."""
         return self._servers.get(name)
 
-    def list_servers(self) -> List[Dict[str, Any]]:
+    def list_servers(self) -> list[dict[str, Any]]:
         """List all registered MCP servers and status."""
         return [
             {
@@ -92,9 +92,9 @@ class MCPManager:
             for cfg in self._servers.values()
         ]
 
-    async def get_all_tools(self) -> List[Dict[str, Any]]:
+    async def get_all_tools(self) -> list[dict[str, Any]]:
         """Query and aggregate tools across all active MCP servers."""
-        all_tools: List[Dict[str, Any]] = []
+        all_tools: list[dict[str, Any]] = []
         for server_name, client in self._clients.items():
             if self._servers[server_name].enabled:
                 try:
@@ -111,7 +111,7 @@ class MCPManager:
                     pass
         return all_tools
 
-    async def execute_tool(self, server_name: str, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def execute_tool(self, server_name: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Execute a tool on a designated MCP server."""
         client = self._clients.get(server_name)
         if not client:

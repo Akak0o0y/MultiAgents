@@ -4,11 +4,9 @@ Provides interactive DOM exploration, clicking, typing, visual assertions,
 and full-page screenshot capture for autonomous web app testing and interaction.
 """
 
-import asyncio
-import os
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 
 class BrowserWebAgent:
@@ -17,7 +15,7 @@ class BrowserWebAgent:
     def __init__(self, headless: bool = True, viewport_width: int = 1280, viewport_height: int = 800) -> None:
         self.headless = headless
         self.viewport = {"width": viewport_width, "height": viewport_height}
-        self.action_history: List[Dict[str, Any]] = []
+        self.action_history: list[dict[str, Any]] = []
         self._browser = None
         self._context = None
         self._page = None
@@ -39,7 +37,7 @@ class BrowserWebAgent:
             self.action_history.append({"action": "start_failed", "error": str(e), "timestamp": time.time()})
             return False
 
-    async def navigate(self, url: str) -> Dict[str, Any]:
+    async def navigate(self, url: str) -> dict[str, Any]:
         """Navigate to a target URL."""
         if not self._page:
             if not await self.start():
@@ -82,7 +80,7 @@ class BrowserWebAgent:
             self.action_history.append({"action": "navigate_failed", **err, "timestamp": time.time()})
             return err
 
-    async def extract_interactive_dom(self) -> Dict[str, Any]:
+    async def extract_interactive_dom(self) -> dict[str, Any]:
         """Extract a structured semantic accessibility map of clickable/interactive elements."""
         if not self._page:
             return {"elements": [], "title": "", "url": ""}
@@ -116,7 +114,7 @@ class BrowserWebAgent:
         except Exception as e:
             return {"elements": [], "error": str(e)}
 
-    async def click(self, selector_or_text: str) -> Dict[str, Any]:
+    async def click(self, selector_or_text: str) -> dict[str, Any]:
         """Click on an element using CSS selector, XPath, or human text."""
         if not self._page:
             return {"success": False, "error": "Browser not active"}
@@ -141,7 +139,7 @@ class BrowserWebAgent:
             self.action_history.append({"action": "click_failed", **res, "timestamp": time.time()})
             return res
 
-    async def type_text(self, selector: str, text: str) -> Dict[str, Any]:
+    async def type_text(self, selector: str, text: str) -> dict[str, Any]:
         """Type text into an input field."""
         if not self._page:
             return {"success": False, "error": "Browser not active"}
@@ -173,7 +171,7 @@ class BrowserWebAgent:
         except Exception as e:
             return f"Screenshot error: {e}"
 
-    async def execute_autonomous_goal(self, goal: str, target_url: str, max_steps: int = 5) -> Dict[str, Any]:
+    async def execute_autonomous_goal(self, goal: str, target_url: str, max_steps: int = 5) -> dict[str, Any]:
         """
         Execute an autonomous visual goal:
         1. Navigate to target URL

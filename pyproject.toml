@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contract-agent"
-version = "2.2.0"
+dynamic = ["version"]
 description = "Contract-driven multi-agent software engineering framework with zero-token deterministic verification, MCTS speculative branching, and linear context scaling."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -47,12 +47,9 @@ dependencies = [
     "fastapi>=0.111.0",
     "uvicorn[standard]>=0.30.0",
     "e2b-code-interpreter>=1.0.0",
-    "numpy>=1.26.0",
     "datasets>=2.19.0",
     "docker>=7.0.0",
-    "sse-starlette>=2.1.0",
-    "python-dotenv>=1.0.0",
-    "gitpython>=3.1.40"
+    "sse-starlette>=2.1.0"
 ]
 
 [project.optional-dependencies]
@@ -78,6 +75,10 @@ dev = [
 
 [project.scripts]
 cagent = "cagent.cli:cli"
+
+[tool.hatch.version]
+# Single source of truth; see src/cagent/_version.py
+path = "src/cagent/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cagent"]

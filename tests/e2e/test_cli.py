@@ -1,6 +1,7 @@
 """E2E tests for the cagent Typer CLI."""
 
 from pathlib import Path
+
 from typer.testing import CliRunner
 
 from cagent.cli import cli

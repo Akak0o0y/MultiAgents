@@ -1,9 +1,8 @@
 """Cursor & Windsurf Rulebook Discovery and Token-Optimized Repo-Map Engine."""
 
 import ast
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class RulesEngine:
@@ -22,7 +21,7 @@ class RulesEngine:
     def __init__(self, workspace_path: str = ".") -> None:
         self.workspace = Path(workspace_path)
 
-    def discover_rules(self) -> List[Dict[str, Any]]:
+    def discover_rules(self) -> list[dict[str, Any]]:
         """Find all rule files in the workspace and root."""
         discovered = []
         for filename in self.RULE_FILENAMES:
@@ -64,7 +63,7 @@ class RepoMapGenerator:
     def __init__(self, workspace_path: str = ".") -> None:
         self.workspace = Path(workspace_path)
 
-    def extract_python_skeleton(self, file_path: Path) -> List[str]:
+    def extract_python_skeleton(self, file_path: Path) -> list[str]:
         """Extract classes, methods, and functions using Python AST."""
         try:
             tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
@@ -83,7 +82,7 @@ class RepoMapGenerator:
         except Exception:
             return []
 
-    def extract_typescript_skeleton(self, file_path: Path) -> List[str]:
+    def extract_typescript_skeleton(self, file_path: Path) -> list[str]:
         """Extract interfaces, classes, and exported functions using regex."""
         try:
             content = file_path.read_text(encoding="utf-8", errors="replace")

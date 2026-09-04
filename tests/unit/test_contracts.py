@@ -1,7 +1,6 @@
 """Unit tests for contract hashing, manifests, and AST verifier slicing."""
 
 from pathlib import Path
-import pytest
 
 from cagent.graph.nodes import calculate_sha256
 from cagent.graph.state import ContractData, ContractType, WorkerManifest

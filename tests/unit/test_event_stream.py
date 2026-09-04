@@ -1,11 +1,9 @@
 """Unit tests for OpenHands EventStream Action-Observation Bus."""
 
-import pytest
 from cagent.graph.event_stream import (
     BrowseURLAction,
     CmdOutputObservation,
     CmdRunAction,
-    ErrorObservation,
     EventStreamBus,
     FileEditAction,
     FileObservation,
